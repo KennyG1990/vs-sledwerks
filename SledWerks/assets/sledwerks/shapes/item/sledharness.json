@@ -2,9 +2,9 @@
  "textureWidth": 16,
  "textureHeight": 16,
  "textures": {
-  "leather": "game:block/leather/plain",
-  "brass": "game:block/metal/sheet/brass1",
-  "rope": "game:block/cloth/reedrope"
+  "leather": "sledwerks:block/sledleather",
+  "brass": "sledwerks:block/sledbrass",
+  "rope": "sledwerks:block/sledrope"
  },
  "elements": [
   {

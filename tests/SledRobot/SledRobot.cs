@@ -1,0 +1,1222 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using AtlasCore.Api;
+using ProtoBuf;
+using SledWerks;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.Config;
+using Vintagestory.API.MathTools;
+using Vintagestory.API.Server;
+
+namespace SledRobot
+{
+    public class Pretend : DispatchProxy
+    {
+        readonly Dictionary<string, System.Func<object[], object>> says = new();
+        protected override object Invoke(MethodInfo m, object[] a) =>
+            says.TryGetValue(m.Name, out var f) ? f(a) : (m.ReturnType == typeof(void) || !m.ReturnType.IsValueType ? null : Activator.CreateInstance(m.ReturnType));
+        public static T Of<T>(params (string Name, System.Func<object[], object> Says)[] all) where T : class
+        {
+            var p = Create<T, Pretend>();
+            foreach (var (n, f) in all) ((Pretend)(object)p).says[n] = f;
+            return p;
+        }
+    }
+
+    public sealed class SledRobotMod : ModSystem
+    {
+        ICoreServerAPI sapi;
+        IAtlasPhysicsApi atlas;
+        SledTeamSystem sleds;
+        IEnumerator<double> active;
+        double waitLeft;
+        long tickId, walkId;
+        double walkOwed;
+        readonly List<EntityAgent> crew = new();
+        string curMode = "";
+        int passCount, failCount;
+
+        sealed class Guest : Vintagestory.Server.ServerPlayer, IServerPlayer, IPlayer
+        {
+            readonly Somebody who;
+            readonly string name;
+            readonly IPlayerInventoryManager bag;
+            readonly IWorldPlayerData world;
+            readonly IPlayerRole role;
+            public Guest(Somebody who, string name, IPlayerInventoryManager bag, IWorldPlayerData world, IPlayerRole role) : base(null, null)
+                => (this.who, this.name, this.bag, this.world, this.role) = (who, name, bag, world, role);
+            protected override void Init() { }
+            public override string PlayerUID => name;
+            public override IPlayerRole Role { get => role; set { } }
+            public override bool HasPrivilege(string p) => p == Privilege.useblock || p == Privilege.buildblocks;
+            string IPlayer.PlayerName => name;
+            EntityPlayer IPlayer.Entity => who.Body;
+            IPlayerInventoryManager IPlayer.InventoryManager => bag;
+            IWorldPlayerData IPlayer.WorldData => world;
+            PlayerGroupMembership[] IPlayer.Groups => Array.Empty<PlayerGroupMembership>();
+            void IServerPlayer.SendIngameError(string code, string message, params object[] with) => who.Told.Add(code);
+        }
+
+        sealed class Somebody
+        {
+            public IServerPlayer Player;
+            public EntityPlayer Body;
+            public InventoryGeneric Bar;
+            public readonly List<string> Told = new();
+            public ItemSlot Slot => Bar[0];
+        }
+
+        Somebody Person(string name, long id)
+        {
+            var p = new Somebody
+            {
+                Body = new EntityPlayer { EntityId = id, World = sapi.World },
+                Bar = new InventoryGeneric(6, "hotbar-" + name, sapi)
+            };
+            var bag = Pretend.Of<IPlayerInventoryManager>(
+                ("get_ActiveHotbarSlot", _ => p.Bar[0]),
+                ("get_OffhandHotbarSlot", _ => p.Bar[1]),
+                ("GetOwnInventory", a => (string)a[0] == GlobalConstants.hotBarInvClassName ? p.Bar : null),
+                ("TryGiveItemstack", a =>
+                {
+                    var stack = (ItemStack)a[0];
+                    var slot = p.Bar.FirstOrDefault(x => x.Empty);
+                    if (slot != null) { slot.Itemstack = stack; return true; }
+                    return false;
+                }));
+            var world = Pretend.Of<IWorldPlayerData>(
+                ("get_CurrentGameMode", _ => EnumGameMode.Survival),
+                ("get_PickingRange", _ => 4.5f));
+            var role = Pretend.Of<IPlayerRole>(("get_PrivilegeLevel", _ => 0));
+            p.Player = new Guest(p, name, bag, world, role);
+            return p;
+        }
+
+        public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Server;
+
+        public override void StartServerSide(ICoreServerAPI api)
+        {
+            if (Environment.GetEnvironmentVariable("SLED_TEST_MODE") != "1") return;
+            sapi = api;
+            api.ChatCommands.Create("sledtest")
+                .WithDescription("Disposable SledWerks verification harness")
+                .RequiresPrivilege(Privilege.controlserver)
+                .WithArgs(api.ChatCommands.Parsers.Word("mode"))
+                .HandleWith(args =>
+                {
+                    if (active != null) return TextCommandResult.Error("Already running");
+                    atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
+                    sleds = api.ModLoader.GetModSystem<SledTeamSystem>();
+                    if (atlas == null || sleds == null) return TextCommandResult.Error("Missing Atlas Core or SledWerks API");
+                    curMode = args[0].ToString().ToLowerInvariant();
+                    passCount = 0; failCount = 0;
+                    active = Dispatch(curMode).GetEnumerator();
+                    waitLeft = 0;
+                    if (tickId == 0) tickId = api.Event.RegisterGameTickListener(Step, 20);
+                    return TextCommandResult.Success("Started " + curMode);
+                });
+        }
+
+        void Step(float dt)
+        {
+            if (active == null) return;
+            waitLeft -= Math.Min(0.05, dt);
+            if (waitLeft > 0) return;
+            try
+            {
+                if (active.MoveNext())
+                {
+                    waitLeft = Math.Max(0, waitLeft + active.Current);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                failCount++;
+                sapi.Logger.Notification("[sledtest] FAIL unhandled exception in {0}: {1}", curMode, ex);
+            }
+            active?.Dispose();
+            active = null;
+            if (tickId != 0) { sapi.Event.UnregisterGameTickListener(tickId); tickId = 0; }
+            if (walkId != 0) { sapi.Event.UnregisterGameTickListener(walkId); walkId = 0; }
+            sapi.Logger.Notification("[sledtest] DONE {0} pass={1} fail={2}", curMode, passCount, failCount);
+        }
+
+        void Walk(float dt)
+        {
+            if (sapi.World.AllOnlinePlayers.Length > 0) return;
+            crew.RemoveAll(e => e == null || !e.Alive || e.State == EnumEntityState.Despawned);
+            walkOwed = Math.Min(walkOwed + dt, 0.3);
+            for (; walkOwed > 0; walkOwed -= 1.0 / 30.0)
+                foreach (var e in crew)
+                    if (e.State == EnumEntityState.Active)
+                        foreach (var q in e.SidedProperties.Behaviors)
+                            if (q is IPhysicsTickable t) { t.OnPhysicsTick(1f / 30f); t.AfterPhysicsTick(1f / 30f); }
+        }
+
+        void Check(string name, bool ok, string detail)
+        {
+            if (ok) { passCount++; sapi.Logger.Notification("[sledtest] PASS {0}: {1}", name, detail); }
+            else { failCount++; sapi.Logger.Notification("[sledtest] FAIL {0}: {1}", name, detail); }
+        }
+
+        int Id(string code) => sapi.World.GetBlock(new AssetLocation(code))?.Id ?? throw new Exception("Missing block: " + code);
+
+        void ClearWorld()
+        {
+            foreach (var r in atlas.Ropes.ToList()) atlas.RemoveRope(r.Id);
+            foreach (var b in atlas.GetAllBodies().ToList()) atlas.RemoveBody(b.Id);
+        }
+
+        IEnumerable<double> EnsureChunks(int x0, int x1, int y, int z0, int z1)
+        {
+            var ba = sapi.World.BlockAccessor;
+            int cx0 = (x0 - 8) >> 5, cx1 = (x1 + 8) >> 5;
+            int cz0 = (z0 - 8) >> 5, cz1 = (z1 + 8) >> 5;
+            sapi.WorldManager.LoadChunkColumnPriority(cx0, cz0, cx1, cz1, new ChunkLoadOptions { KeepLoaded = true });
+            for (int w = 0; w < 120; w++)
+            {
+                bool ok = true;
+                for (int cx = cx0; cx <= cx1 && ok; cx++)
+                    for (int cz = cz0; cz <= cz1 && ok; cz++)
+                        if (ba.GetChunk(cx, y >> 5, cz) == null) ok = false;
+                if (ok) break;
+                yield return 0.1;
+            }
+        }
+
+        void BuildPad(int x0, int x1, int y, int z0, int z1, string surfaceCode, string overlayCode = null, bool sync = false)
+        {
+            var bulk = sapi.World.GetBlockAccessorBulkUpdate(sync, sync);
+            int rock = Id("game:rock-granite");
+            int surf = Id(surfaceCode);
+            int over = string.IsNullOrEmpty(overlayCode) ? 0 : Id(overlayCode);
+            for (int x = x0; x <= x1; x++)
+                for (int z = z0; z <= z1; z++)
+                {
+                    bulk.SetBlock(rock, new BlockPos(x, y - 1, z, 0));
+                    bulk.SetBlock(0, new BlockPos(x, y, z, 0), BlockLayersAccess.Solid);
+                    bulk.SetBlock(0, new BlockPos(x, y, z, 0), BlockLayersAccess.Fluid);
+                    bulk.SetBlock(surf, new BlockPos(x, y, z, 0));
+                    bulk.SetBlock(0, new BlockPos(x, y + 1, z, 0), BlockLayersAccess.Solid);
+                    bulk.SetBlock(0, new BlockPos(x, y + 1, z, 0), BlockLayersAccess.Fluid);
+                    if (over != 0) bulk.SetBlock(over, new BlockPos(x, y + 1, z, 0));
+                    for (int cy = y + 2; cy <= y + 6; cy++)
+                    {
+                        var p = new BlockPos(x, cy, z, 0);
+                        bulk.SetBlock(0, p);
+                        bulk.SetBlock(0, p, BlockLayersAccess.Fluid);
+                    }
+                }
+            bulk.Commit();
+        }
+
+        ISubGridBody MakeSled(string name, Vec3d pos, string runnerCode, bool mixedNormalBottom = false, bool extraCargo = false)
+        {
+            var b = atlas.CreateBody(name, pos);
+            for (int lx = 0; lx < 3; lx++)
+            {
+                b.SetBlock(lx, 0, 0, runnerCode);
+                b.SetBlock(lx, 0, 2, runnerCode);
+                if (mixedNormalBottom) b.SetBlock(lx, 0, 1, "game:planks-oak-we");
+                for (int lz = 0; lz <= 2; lz++)
+                    b.SetBlock(lx, 1, lz, "sledwerks:sleddeck-east");
+            }
+            if (extraCargo)
+            {
+                // +120 kg of deck-mounted cargo raises total sled mass to ~580 kg (>=400 kg + 80 kg driver) and lifts CoM
+                b.SetBlock(1, 2, 0, "sledwerks:sleddeck-east");
+                b.SetBlock(1, 2, 2, "sledwerks:sleddeck-east");
+                b.SetBlock(2, 2, 0, "sledwerks:sleddeck-east");
+                b.SetBlock(2, 2, 2, "sledwerks:sleddeck-east");
+            }
+            b.SetBlock(0, 2, 1, "sledwerks:sledhandlebar-east");
+            b.SetTag(SledTeamSystem.SledTag, "1");
+            b.SetTag(SledTeamSystem.TeamOwnerTag, "sledwerks");
+            b.SetTag(SledTeamSystem.SledBowTag, "east");
+            return b;
+        }
+
+        EntityAgent SpawnAnimal(string code, double x, double y, double z, int generation = 0)
+        {
+            var type = sapi.World.EntityTypes.FirstOrDefault(t => t.Code.ToString() == code)
+                ?? sapi.World.EntityTypes.FirstOrDefault(t => t.Code.Path == code)
+                ?? throw new Exception("EntityType not found: " + code);
+            var e = (EntityAgent)sapi.World.ClassRegistry.CreateEntity(type);
+            e.Pos.SetPos(x, y, z);
+            e.PositionBeforeFalling.Set(x, y, z);
+            e.AlwaysActive = true;
+            if (generation > 0)
+            {
+                e.WatchedAttributes.SetInt("generation", generation);
+                e.WatchedAttributes.MarkPathDirty("generation");
+            }
+            sapi.World.SpawnEntity(e);
+            e.State = EnumEntityState.Active;
+            if (walkId == 0) walkId = sapi.Event.RegisterGameTickListener(Walk, 20);
+            crew.Add(e);
+            return e;
+        }
+
+        void Despawn(IEnumerable<Entity> list)
+        {
+            foreach (var e in list)
+            {
+                if (e is EntityAgent ea) crew.Remove(ea);
+                if (e != null && e.Alive) e.Die(EnumDespawnReason.Removed);
+            }
+        }
+
+        IEnumerable<double> Dispatch(string mode) => mode switch
+        {
+            "runner" => TestRunnerPhysics(),
+            "mvp" => TestMvp(),
+            "team" => TestFullTeam(),
+            "restart_a" => TestRestartBefore(),
+            "restart_b" => TestRestartAfter(),
+            "interop" => TestInterop(),
+            "visual" => SetupVisualScene(),
+            "visualrun" => RunVisualScene(),
+            _ => throw new Exception("Unknown mode: " + mode)
+        };
+
+        // ============================================================
+        // P01: Atlas Core Layer-0 Directional Runner Friction
+        // ============================================================
+        IEnumerable<double> TestRunnerPhysics()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int ox = sp.X + 8, oz = sp.Z + 16;
+            foreach (var w in EnsureChunks(ox - 8, ox + 72, 10, oz - 8, oz + 56)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(ox, 0, oz, 0)));
+
+            // 7 parallel 55-block lanes:
+            // z+0: snow (iron), z+6: snow (bone), z+12: snow (wood), z+18: ice (iron),
+            // z+24: soil (iron), z+30: soil + thin snowlayer-1 (iron), z+36: snow (mixed runner+plank bottom)
+            BuildPad(ox - 4, ox + 64, ty, oz - 2, oz + 15, "game:snowblock");
+            BuildPad(ox - 4, ox + 64, ty, oz + 16, oz + 21, "game:lakeice");
+            BuildPad(ox - 4, ox + 64, ty, oz + 22, oz + 27, "game:soil-medium-none");
+            BuildPad(ox - 4, ox + 64, ty, oz + 28, oz + 33, "game:soil-medium-none", "game:snowlayer-1");
+            BuildPad(ox - 4, ox + 64, ty, oz + 34, oz + 39, "game:snowblock");
+            yield return 0.15;
+
+            var sIron = MakeSled("r-iron", new Vec3d(ox + 3, ty + 2, oz + 1), "sledwerks:sledrunner-iron-east");
+            var sBone = MakeSled("r-bone", new Vec3d(ox + 3, ty + 2, oz + 7), "sledwerks:sledrunner-bone-east");
+            var sWood = MakeSled("r-wood", new Vec3d(ox + 3, ty + 2, oz + 13), "sledwerks:sledrunner-wood-east");
+            var sIce = MakeSled("r-ice", new Vec3d(ox + 3, ty + 2, oz + 19), "sledwerks:sledrunner-iron-east");
+            var sSoil = MakeSled("r-soil", new Vec3d(ox + 3, ty + 2, oz + 25), "sledwerks:sledrunner-iron-east");
+            var sLayer = MakeSled("r-layer", new Vec3d(ox + 3, ty + 2, oz + 31), "sledwerks:sledrunner-iron-east");
+            var sMixed = MakeSled("r-mixed", new Vec3d(ox + 3, ty + 2, oz + 37), "sledwerks:sledrunner-iron-east", mixedNormalBottom: true);
+            var all = new[] { sIron, sBone, sWood, sIce, sSoil, sLayer, sMixed };
+            yield return 0.5;
+
+            double[] x0s = all.Select(s => s.Position.X).ToArray();
+            foreach (var s in all) { s.Wake(); s.LinearVelocity = new Vec3d(5.0, 0, 0); }
+            for (int step = 0; step < 80; step++) yield return 0.05;
+            double dIron = sIron.Position.X - x0s[0];
+            double dBone = sBone.Position.X - x0s[1];
+            double dWood = sWood.Position.X - x0s[2];
+            double dIce = sIce.Position.X - x0s[3];
+            double dSoil = sSoil.Position.X - x0s[4];
+            double dLayer = sLayer.Position.X - x0s[5];
+            double dMixed = sMixed.Position.X - x0s[6];
+
+            // Brake signal check on snow & ice
+            sIron.SetPose(new Vec3d(ox + 5, ty + 2, oz + 1), new AtlasQuatD(0, 0, 0, 1));
+            sIce.SetPose(new Vec3d(ox + 5, ty + 2, oz + 19), new AtlasQuatD(0, 0, 0, 1));
+            sIron.SetSignal("brake", 1.0);
+            sIce.SetSignal("brake", 1.0);
+            yield return 0.3;
+            double bxSnow0 = sIron.Position.X, bxIce0 = sIce.Position.X;
+            sIron.Wake(); sIce.Wake();
+            sIron.LinearVelocity = new Vec3d(5.0, 0, 0);
+            sIce.LinearVelocity = new Vec3d(5.0, 0, 0);
+            for (int step = 0; step < 50; step++) yield return 0.05;
+            double brakedSnow = sIron.Position.X - bxSnow0;
+            double brakedIce = sIce.Position.X - bxIce0;
+            sIron.SetSignal("brake", 0.0);
+            sIce.SetSignal("brake", 0.0);
+
+            // Lateral drift test: ice vs snow (diagonal shove)
+            sIron.SetPose(new Vec3d(ox + 10, ty + 2, oz + 1), new AtlasQuatD(0, 0, 0, 1));
+            sIce.SetPose(new Vec3d(ox + 10, ty + 2, oz + 19), new AtlasQuatD(0, 0, 0, 1));
+            yield return 0.3;
+            double zSnow0 = sIron.Position.Z, zIce0 = sIce.Position.Z;
+            sIron.Wake(); sIce.Wake();
+            sIron.LinearVelocity = new Vec3d(3.5, 0, 2.5);
+            sIce.LinearVelocity = new Vec3d(3.5, 0, 2.5);
+            for (int step = 0; step < 36; step++) yield return 0.05;
+            double snowLat = Math.Abs(sIron.Position.Z - zSnow0);
+            double iceLat = Math.Abs(sIce.Position.Z - zIce0);
+            ClearWorld();
+
+            // Snowy stepped slope -> bare soil stop
+            int rx = ox + 4, rz = oz + 46;
+            BuildPad(rx - 4, rx + 40, ty, rz - 3, rz + 3, "game:soil-medium-none");
+            var bulk = sapi.World.GetBlockAccessorBulkUpdate(false, false);
+            int snowBlk = Id("game:snowblock");
+            int[] layers = { 0, Id("game:snowlayer-1"), Id("game:snowlayer-2"), Id("game:snowlayer-3"), Id("game:snowlayer-4"), Id("game:snowlayer-5"), Id("game:snowlayer-6"), Id("game:snowlayer-7") };
+            for (int dx = 0; dx < 16; dx++)
+            {
+                int eighths = 16 - dx;
+                int fullY = eighths / 8, rem = eighths % 8;
+                for (int dz = -2; dz <= 2; dz++)
+                {
+                    bulk.SetBlock(snowBlk, new BlockPos(rx + dx, ty, rz + dz, 0));
+                    for (int f = 1; f <= fullY; f++) bulk.SetBlock(snowBlk, new BlockPos(rx + dx, ty + f, rz + dz, 0));
+                    if (rem > 0) bulk.SetBlock(layers[rem], new BlockPos(rx + dx, ty + fullY + 1, rz + dz, 0));
+                }
+            }
+            bulk.Commit();
+            yield return 0.15;
+
+            var slope = MakeSled("r-slope", new Vec3d(rx + 2, ty + 4, rz + 0.5), "sledwerks:sledrunner-iron-east");
+            yield return 0.3;
+            double slopeX0 = slope.Position.X;
+            // Glide down the 16-block stepped snow hill (4.5 b/s crest push -> ~27 b stopping distance on snow) onto bare soil -> stops sharply at soil edge
+            slope.Wake();
+            slope.LinearVelocity = new Vec3d(4.5, 0, 0);
+            for (int step = 0; step < 100; step++) yield return 0.05;
+            double slopeRun = slope.Position.X - slopeX0;
+            double pastSoil = slope.Position.X - (rx + 16.0);
+            double endSpd = Math.Sqrt(slope.LinearVelocity.X * slope.LinearVelocity.X + slope.LinearVelocity.Z * slope.LinearVelocity.Z);
+            ClearWorld();
+
+            bool gradesOk = dIce > dIron && dIron > dBone && dBone > dWood && dWood > dSoil * 2.5 && dLayer > dSoil * 3.0;
+            bool brakeOk = brakedSnow < dIron * 0.45 && brakedIce < dIce * 0.55;
+            bool mixedOk = dMixed < dWood * 0.65;
+            bool driftOk = iceLat > snowLat * 1.8;
+            bool slopeOk = slopeRun > 12.0 && pastSoil > -0.5 && pastSoil < 6.0 && endSpd < 0.25;
+
+            Check("Layer-0 atlasRunner friction: ice > iron > bone > wood >> soil, thin snowlayer-1, brake, mixed-foot fallback, ice drift, and snow slope -> soil stop",
+                gradesOk && brakeOk && mixedOk && driftOk && slopeOk,
+                $"ice={dIce:0.00}b, iron={dIron:0.00}b, bone={dBone:0.00}b, wood={dWood:0.00}b, layer1={dLayer:0.00}b, soil={dSoil:0.00}b, mixed={dMixed:0.00}b, brake(snow={brakedSnow:0.00}b, ice={brakedIce:0.00}b), latIce/Snow={iceLat:0.00}/{snowLat:0.00}b, slope={slopeRun:0.00}b(past={pastSoil:0.00}b, v={endSpd:0.00})");
+        }
+
+        // ============================================================
+        // P02: Standalone SledWerks MVP (blocks, launch/park, harness, gangline, 2-wolf snow pull)
+        // ============================================================
+        IEnumerable<double> TestMvp()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int ox = sp.X + 8, oz = sp.Z + 16;
+            foreach (var w in EnsureChunks(ox - 8, ox + 64, 10, oz - 12, oz + 20)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(ox, 0, oz, 0)));
+            BuildPad(ox - 4, ox + 58, ty, oz - 8, oz + 12, "game:snowblock");
+            yield return 0.1;
+
+            var ba = sapi.World.BlockAccessor;
+            var owner = Person("sled-owner", 995101);
+            var stranger = Person("sled-stranger", 995102);
+            var spawned = new List<Entity>();
+
+            int sx = ox + 4, sy = ty + 1, sz = oz;
+            for (int lx = 0; lx < 3; lx++)
+            {
+                ba.SetBlock(Id("sledwerks:sledrunner-iron-east"), new BlockPos(sx + lx, sy, sz - 1, 0));
+                ba.SetBlock(Id("sledwerks:sledrunner-iron-east"), new BlockPos(sx + lx, sy, sz + 1, 0));
+                for (int lz = -1; lz <= 1; lz++)
+                    ba.SetBlock(Id("sledwerks:sleddeck-east"), new BlockPos(sx + lx, sy + 1, sz + lz, 0));
+            }
+            var barPos = new BlockPos(sx, sy + 2, sz, 0);
+            ba.SetBlock(Id("sledwerks:sledhandlebar-east"), barPos);
+
+            bool launched = sleds.LaunchSled(owner.Player, barPos, out var sled);
+            yield return 0.2;
+            bool tagged = launched && sled != null && sled.Tags.ContainsKey(SledTeamSystem.SledTag)
+                && sled.Tags.GetValueOrDefault(SledTeamSystem.TeamOwnerTag) == "sledwerks";
+
+            var wildWolf = SpawnAnimal("game:wolf-eurasian-adult-male", sx + 5.5, ty + 1.05, sz - 2.0, generation: 0);
+            var pup = SpawnAnimal("game:wolf-eurasian-baby-male", sx + 5.5, ty + 1.05, sz + 2.0, generation: 4);
+            var wL = SpawnAnimal("game:wolf-eurasian-adult-male", sx + 5.2, ty + 1.05, sz - 0.7, generation: 2);
+            var wR = SpawnAnimal("game:wolf-eurasian-adult-male", sx + 5.2, ty + 1.05, sz + 0.7, generation: 2);
+            spawned.AddRange(new Entity[] { wildWolf, pup, wL, wR });
+            yield return 0.1;
+
+            // Verify RequireTamed enforcement on data-driven specs
+            bool reqTamedOk;
+            {
+                var origSpec = sleds.Registry.GetById("wolf");
+                int origMinGen = origSpec.MinGeneration;
+                bool origReq = origSpec.RequireTamed;
+                try
+                {
+                    origSpec.MinGeneration = 0;
+                    origSpec.RequireTamed = true;
+                    bool rejUntamed = !sleds.Registry.Match(wildWolf, out _, out var fk, out _) && fk == "harness-untamed";
+                    wildWolf.WatchedAttributes.SetBool("tamed", true);
+                    bool accTamed = sleds.Registry.Match(wildWolf, out _, out _, out _);
+                    wildWolf.WatchedAttributes.RemoveAttribute("tamed");
+                    reqTamedOk = rejUntamed && accTamed;
+                }
+                finally { origSpec.MinGeneration = origMinGen; origSpec.RequireTamed = origReq; }
+            }
+
+            var hItem = sapi.World.GetItem(new AssetLocation("sledwerks:sledharness"));
+            owner.Slot.Itemstack = new ItemStack(hItem, 4);
+            bool wildRej = !sleds.TryHarness(owner.Player, wildWolf, owner.Slot);
+            bool pupRej = !sleds.TryHarness(owner.Player, pup, owner.Slot);
+            bool unharRej = sleds.HitchGangline(owner.Player, wL, sled, new Vec3d(3.0, 1.0, 1.5)) == null;
+            // Remove rejected wild wolf & pup before straight-pull check so gen-2 wild-game distraction does not hijack the straight pull
+            Despawn(new Entity[] { wildWolf, pup });
+            spawned.Remove(wildWolf);
+            spawned.Remove(pup);
+
+            // Land-claim negative tests (stranger denied harness, unharness, hitch, snow-hook stake, cross-border hook pull, & park-with-hook)
+            bool claimDenyOk = false;
+            var claim = new LandClaim { OwnedByPlayerUid = owner.Player.PlayerUID, LastKnownOwnerName = "sled-owner", ProtectionLevel = 1 };
+            claim.AddArea(new Cuboidi(sx - 4, 0, sz - 4, sx + 12, 255, sz + 4));
+            sapi.World.Claims.Add(claim);
+            try
+            {
+                stranger.Slot.Itemstack = new ItemStack(hItem, 2);
+                bool denyHar = !sleds.TryHarness(stranger.Player, wL, stranger.Slot);
+                bool hL0 = sleds.TryHarness(owner.Player, wL, owner.Slot);
+                bool hR0 = sleds.TryHarness(owner.Player, wR, owner.Slot);
+                bool denyUnhar = !sleds.Unharness(stranger.Player, wL);
+                bool denyHitch = sleds.HitchGangline(stranger.Player, wL, sled, new Vec3d(3.0, 1.0, 1.5)) == null;
+                var shItem = sapi.World.GetItem(new AssetLocation("sledwerks:snowhook"));
+                stranger.Slot.Itemstack = new ItemStack(shItem, 1);
+                // Place hook right on the west claim border (sx - 4): clicking outside at sx - 5 is 1.12 b (< 1.6 b radius) and must still be denied by stakeCell claim!
+                var borderHookPos = new BlockPos(sx - 4, ty, sz, 0);
+                bool denyStake = sleds.StakeSnowHook(stranger.Player, stranger.Slot, borderHookPos, explicitBody: sled) == null;
+                var ownerHook = sleds.StakeSnowHook(owner.Player, null, borderHookPos, explicitBody: sled);
+                bool denyCrossBorderPull = !sleds.PullSnowHookAt(stranger.Player, new BlockPos(sx - 5, ty, sz, 0));
+                // Now shrink claim to ONLY the snow-hook anchor cell (sled cells are unclaimed!) so ParkSled reaches the pre-mutation snow-hook claim check directly
+                sapi.World.Claims.Remove(claim);
+                claim = new LandClaim { OwnedByPlayerUid = owner.Player.PlayerUID, LastKnownOwnerName = "sled-owner", ProtectionLevel = 1 };
+                claim.AddArea(new Cuboidi(sx - 4, 0, sz - 1, sx - 3, 255, sz + 1));
+                sapi.World.Claims.Add(claim);
+                bool denyParkHook = !sleds.ParkSled(stranger.Player, sled) && atlas.GetRope(ownerHook.Id) != null;
+                bool ownerPull = sleds.PullSnowHook(owner.Player, sled);
+                claimDenyOk = denyHar && hL0 && hR0 && denyUnhar && denyHitch && denyStake && ownerHook != null
+                    && denyCrossBorderPull && denyParkHook && ownerPull;
+            }
+            finally { sapi.World.Claims.Remove(claim); }
+
+            bool stackConsumed = owner.Slot.StackSize == 2;
+            // Verify auto-hitch via HitchGanglineFromPending attaches a non-null Cell on the sled bridle
+            var gL = sleds.HitchGanglineFromPending(owner.Player, wL);
+            var gR = sleds.HitchGanglineFromPending(owner.Player, wR);
+            bool nonNullCell = gL != null && gR != null && gL.B.Cell != null && gR.B.Cell != null;
+            bool gangOk = nonNullCell && gL.Note == "gang:row=0;side=-1" && gR.Note == "gang:row=0;side=1";
+
+            // Verify shared attributes written cleanly (atlasMassKg, atlasHarnessItem, atlasDraftId, atlasHarnessStamina, atlasSatiety)
+            bool attrsOk = wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrMassKg, 0) >= 70.0
+                && wL.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "") == "sledwerks:sledharness"
+                && wL.WatchedAttributes.GetString(SledTeamSystem.AttrDraftId, "") == "wolf";
+
+            // 2-wolf straight pull across snow
+            double x0 = sled.Position.X;
+            sleds.CommandTeam(sled.Id, pace: 2, headingRad: 0.0, braked: false);
+            for (int step = 0; step < 90; step++) yield return 0.05;
+            double dist2 = sled.Position.X - x0;
+
+            // Stop, unhitch, unharness, and park back into world blocks!
+            sleds.CommandTeam(sled.Id, pace: 0, braked: true);
+            for (int step = 0; step < 60; step++)
+            {
+                yield return 0.05;
+                if (sled.OnGround && sled.LinearVelocity.Length() < 0.25) break;
+            }
+            bool unhitched = sleds.UnhitchGangline(owner.Player, wL) && sleds.UnhitchGangline(owner.Player, wR);
+            bool unhar = sleds.Unharness(owner.Player, wL) && sleds.Unharness(owner.Player, wR);
+            bool parked = sleds.ParkSled(owner.Player, sled);
+            int foundBars = 0;
+            int px = (int)Math.Floor(sled.Position.X), pz = (int)Math.Floor(sled.Position.Z);
+            for (int x = px - 5; x <= px + 5; x++)
+                for (int y = ty; y <= ty + 5; y++)
+                    for (int z = pz - 5; z <= pz + 5; z++)
+                        if (ba.GetBlock(new BlockPos(x, y, z, 0))?.Code?.Path?.StartsWith("sledhandlebar-") == true) foundBars++;
+
+            // Clean up parked sled blocks and entities
+            for (int x = px - 6; x <= px + 6; x++)
+                for (int y = ty + 1; y <= ty + 6; y++)
+                    for (int z = pz - 6; z <= pz + 6; z++) ba.SetBlock(0, new BlockPos(x, y, z, 0));
+            Despawn(spawned);
+            ClearWorld();
+
+            Check("SledWerks standalone MVP: launch, eligibility/RequireTamed, land-claim denials, auto-hitch non-null cell, shared attrs, 2-wolf pull, unhitch/unharness & park",
+                tagged && reqTamedOk && wildRej && pupRej && unharRej && claimDenyOk && stackConsumed && gangOk && attrsOk && dist2 > 6.0 && unhitched && unhar && parked && foundBars == 1,
+                $"launch={tagged}, reqTamed={reqTamedOk}, rej(wild={wildRej},pup={pupRej},unhar={unharRej}), claims={claimDenyOk}, gang={gangOk}(cell={nonNullCell}), attrs={attrsOk}, pull2W={dist2:0.00}b, unhitch={unhitched}, unhar={unhar}, parked={parked}(bars={foundBars})");
+
+            // P04 content verification: all 8 survival grid recipes, custom textures, handbook links, lang keys, & Rests() help
+            {
+                string[] wantOutputs = {
+                    "sledwerks:sledrunner-wood-north", "sledwerks:sledrunner-bone-north", "sledwerks:sledrunner-iron-north",
+                    "sledwerks:sleddeck-north", "sledwerks:sledhandlebar-north",
+                    "sledwerks:sledharness", "sledwerks:gangline", "sledwerks:snowhook"
+                };
+                var gridCodes = new HashSet<string>(sapi.World.GridRecipes.Where(r => r.Output?.Code != null).Select(r => r.Output.Code.ToString()));
+                int missingRecipes = wantOutputs.Count(c => !gridCodes.Contains(c));
+
+                string[] wantBlockLang = {
+                    "sledwerks:block-sledrunner-wood-north", "sledwerks:block-sledrunner-bone-north", "sledwerks:block-sledrunner-iron-north",
+                    "sledwerks:block-sleddeck-north", "sledwerks:block-sledhandlebar-north"
+                };
+                string[] wantExactLang = {
+                    "sledwerks:item-sledharness", "sledwerks:item-gangline", "sledwerks:item-snowhook",
+                    "sledwerks:hud-sled-brake", "sledwerks:hud-sled-gap", "sledwerks:hud-sled-keys",
+                    "sledwerks:handbook-dogsleds-title", "sledwerks:handbook-dogsleds-text"
+                };
+                string hudLine = Lang.Get("sledwerks:hud-sled-line", "Run", 7.5, 8, 95);
+                bool hudFmtOk = hudLine != "sledwerks:hud-sled-line" && hudLine.Contains("7.5") && hudLine.Contains("8/8") && hudLine.Contains("95%");
+                int missingLang = wantBlockLang.Count(k => Lang.GetMatching(k) == k)
+                    + wantExactLang.Count(k => Lang.Get(k) == k)
+                    + (hudFmtOk ? 0 : 1);
+
+                string[] wantTex = {
+                    "sledwerks:textures/block/sledwood.png", "sledwerks:textures/block/sledshoe_iron.png",
+                    "sledwerks:textures/block/sledshoe_bone.png", "sledwerks:textures/block/sledleather.png",
+                    "sledwerks:textures/block/sledmetal.png", "sledwerks:textures/block/sledbrass.png",
+                    "sledwerks:textures/block/sledrope.png"
+                };
+                int missingTex = wantTex.Count(t => sapi.Assets.TryGet(new AssetLocation(t)) == null);
+
+                // Verify Rests() clears placed/held interaction help cleanly
+                var barBlk = sapi.World.GetBlock(new AssetLocation("sledwerks:sledhandlebar-north"));
+                bool activeHelp = barBlk.GetPlacedBlockInteractionHelp(sapi.World, null, owner.Player).Length > 0;
+                bool restedHelp;
+                sapi.ObjectCache["villagers.off"] = new[] { "sledwerks" };
+                try { restedHelp = barBlk.GetPlacedBlockInteractionHelp(sapi.World, null, owner.Player).Length == 0; }
+                finally { sapi.ObjectCache.Remove("villagers.off"); }
+
+                Check("P04 survival recipes (8/8), custom textures (7/7), HUD/handbook lang keys, and Rests() interaction help",
+                    missingRecipes == 0 && missingLang == 0 && missingTex == 0 && activeHelp && restedHelp,
+                    $"recipes={wantOutputs.Length - missingRecipes}/{wantOutputs.Length}, tex={wantTex.Length - missingTex}/{wantTex.Length}, missingLang={missingLang}, restsHelp={activeHelp}/{restedHelp}");
+            }
+        }
+
+        // ============================================================
+        // P03 + P05: Full 2-8 Team, Snow Hook, Obedience, Distraction, Brake, 500b Run, <1 ms/tick
+        // ============================================================
+        IEnumerable<double> TestFullTeam()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int sx0 = sp.X - 24, sx1 = sp.X + 124;
+            int sz0 = sp.Z + 16, sz1 = sp.Z + 96;
+            foreach (var w in EnsureChunks(sx0, sx1, 10, sz0, sz1)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0)));
+            BuildPad(sx0, sx1, ty, sz0, sz1, "game:snowblock");
+            var ba = sapi.World.BlockAccessor;
+            var rockPos = new BlockPos(sx0 + 10, ty, sz0 + 6, 0);
+            ba.SetBlock(Id("game:rock-granite"), rockPos);
+            yield return 0.15;
+
+            var owner = Person("musher", 995201);
+            var spawned = new List<Entity>();
+
+            // Check A: Snow hook hold & refusal + wild hare distraction (gen-2 vs gen-5 veteran lead) + stamina/hunger
+            {
+                var sled2 = MakeSled("sld-2check", new Vec3d(sx0 + 14, ty + 2, sz0 + 12), "sledwerks:sledrunner-iron-east");
+                yield return 0.3;
+                var wL = SpawnAnimal("game:wolf-eurasian-adult-male", sx0 + 19.2, ty + 1.05, sz0 + 11.3, generation: 2);
+                var wR = SpawnAnimal("game:wolf-eurasian-adult-male", sx0 + 19.2, ty + 1.05, sz0 + 12.7, generation: 2);
+                spawned.AddRange(new Entity[] { wL, wR });
+                yield return 0.1;
+                sleds.TryHarness(null, wL, null);
+                sleds.TryHarness(null, wR, null);
+                sleds.HitchGangline(null, wL, sled2, new Vec3d(3.0, 1.0, 1.5));
+                sleds.HitchGangline(null, wR, sled2, new Vec3d(3.0, 1.0, 1.5));
+
+                var shItem = sapi.World.GetItem(new AssetLocation("sledwerks:snowhook"));
+                owner.Slot.Itemstack = new ItemStack(shItem, 2);
+                bool rockRef = sleds.StakeSnowHook(owner.Player, owner.Slot, rockPos, explicitBody: sled2) == null;
+                bool airRef = sleds.StakeSnowHook(owner.Player, owner.Slot, new BlockPos(sx0 + 12, ty + 3, sz0 + 12, 0), explicitBody: sled2) == null;
+                var hookRope = sleds.StakeSnowHook(owner.Player, owner.Slot, new BlockPos(sx0 + 12, ty, sz0 + 12, 0), explicitBody: sled2);
+                bool staked = hookRope != null && owner.Slot.StackSize == 1 && sleds.GetTeam(sled2.Id)?.SnowHooked == true;
+                double preX = sled2.Position.X;
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, braked: false);
+                for (int i = 0; i < 30; i++) yield return 0.05;
+                double hookDrift = Math.Abs(sled2.Position.X - preX);
+                bool pulled = sleds.PullSnowHook(owner.Player, sled2) && sleds.GetTeam(sled2.Id)?.SnowHooked == false;
+
+                // Hare distraction: gen-2 vs gen-5 veteran lead
+                var hare = SpawnAnimal("game:hare-arctic-adult-male", wL.Pos.X + 4.0, ty + 1.05, wL.Pos.Z + 7.5, generation: 0);
+                spawned.Add(hare);
+                var t2 = sleds.GetTeam(sled2.Id);
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, braked: false);
+                t2.DistractCooldown = 0;
+                for (int i = 0; i < 44; i++)
+                {
+                    hare.Pos.SetPos(wL.Pos.X + 4.0, ty + 1.05, wL.Pos.Z + 7.5);
+                    yield return 0.05;
+                }
+                double gen2Defl = Math.Abs(t2.HeadingRad);
+
+                wL.WatchedAttributes.SetInt("generation", 5);
+                wR.WatchedAttributes.SetInt("generation", 5);
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, braked: false);
+                yield return 1.1;
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, braked: false);
+                t2.DistractCooldown = 0;
+                for (int i = 0; i < 44; i++)
+                {
+                    hare.Pos.SetPos(wL.Pos.X + 4.0, ty + 1.05, wL.Pos.Z + 7.5);
+                    yield return 0.05;
+                }
+                double gen5Defl = Math.Abs(t2.HeadingRad);
+
+                // Stamina & satiety (hunger) drain in Canter, recovery at Halt, hungry slowdown, and meat feeding restore
+                double stamBefore = wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1.0);
+                double satBefore = wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 1.0);
+                sleds.CommandTeam(sled2.Id, pace: 3, headingRad: 0.0, braked: false);
+                for (int i = 0; i < 100; i++) yield return 0.05;
+                double stamAfterRun = wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1.0);
+                double satAfterRun = wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 1.0);
+                sleds.CommandTeam(sled2.Id, pace: 0, braked: true);
+                for (int i = 0; i < 50; i++) yield return 0.05;
+                double stamRecovered = wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1.0);
+
+                // Lead-generation turn obedience: gen-5 veteran lead turns measurably sharper than gen-2 lead
+                wL.WatchedAttributes.SetInt("generation", 2);
+                wR.WatchedAttributes.SetInt("generation", 2);
+                yield return 1.1;
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, steerDir: -1, braked: false);
+                for (int i = 0; i < 16; i++) yield return 0.05;
+                double turnG2 = Math.Abs(t2.HeadingRad);
+                wL.WatchedAttributes.SetInt("generation", 5);
+                wR.WatchedAttributes.SetInt("generation", 5);
+                yield return 1.1;
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, steerDir: -1, braked: false);
+                for (int i = 0; i < 16; i++) yield return 0.05;
+                double turnG5 = Math.Abs(t2.HeadingRad);
+                sleds.CommandTeam(sled2.Id, pace: 0, steerDir: 0, braked: true);
+
+                // Hungry slowdown (<0.15 satiety = 0.75x speed/pull) vs fed restoration with raw meat (despawn hare & settle cleanly between runs)
+                Despawn(new[] { hare }); spawned.Remove(hare);
+                sleds.CommandTeam(sled2.Id, pace: 0, steerDir: 0, braked: true);
+                for (int i = 0; i < 40; i++)
+                {
+                    yield return 0.05;
+                    if (sled2.LinearVelocity.Length() < 0.2) break;
+                }
+                wL.WatchedAttributes.SetDouble(SledTeamSystem.AttrSatiety, 0.05);
+                wR.WatchedAttributes.SetDouble(SledTeamSystem.AttrSatiety, 0.05);
+                wL.WatchedAttributes.SetDouble(SledTeamSystem.AttrStamina, 1.0);
+                wR.WatchedAttributes.SetDouble(SledTeamSystem.AttrStamina, 1.0);
+                var hStart = sled2.Position.Clone();
+                double hHead = t2.HeadingRad;
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: hHead, steerDir: 0, braked: false);
+                for (int i = 0; i < 120; i++) yield return 0.05;
+                double distHungry = sled2.Position.DistanceTo(hStart);
+                sleds.CommandTeam(sled2.Id, pace: 0, steerDir: 0, braked: true);
+                for (int i = 0; i < 40; i++)
+                {
+                    yield return 0.05;
+                    if (sled2.LinearVelocity.Length() < 0.2) break;
+                }
+
+                var meatItem = sapi.World.GetItem(new AssetLocation("game:redmeat-raw"));
+                owner.Slot.Itemstack = new ItemStack(meatItem, 2);
+                bool fedL = sleds.FeedAnimal(owner.Player, wL, owner.Slot);
+                bool fedR = sleds.FeedAnimal(owner.Player, wR, owner.Slot);
+                bool fedOk = fedL && fedR
+                    && wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 0) > 0.99
+                    && owner.Slot.Empty;
+                wL.WatchedAttributes.SetDouble(SledTeamSystem.AttrStamina, 1.0);
+                wR.WatchedAttributes.SetDouble(SledTeamSystem.AttrStamina, 1.0);
+                var fStart = sled2.Position.Clone();
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: hHead, steerDir: 0, braked: false);
+                for (int i = 0; i < 120; i++) yield return 0.05;
+                double distFed = sled2.Position.DistanceTo(fStart);
+                sleds.CommandTeam(sled2.Id, pace: 0, steerDir: 0, braked: true);
+                for (int i = 0; i < 40; i++)
+                {
+                    yield return 0.05;
+                    if (sled2.LinearVelocity.Length() < 0.2) break;
+                }
+                bool hungrySlowOk = distHungry > 1.0 && distFed > distHungry * 1.15;
+
+                // Narrow 1-block gap refusal directly ahead of lead pair
+                int gx = (int)Math.Floor(Math.Max(wL.Pos.X, wR.Pos.X)) + 2;
+                int gz = (int)Math.Floor((wL.Pos.Z + wR.Pos.Z) * 0.5);
+                int granite = Id("game:rock-granite");
+                for (int gy = ty + 1; gy <= ty + 2; gy++)
+                {
+                    ba.SetBlock(granite, new BlockPos(gx, gy, gz - 1, 0));
+                    ba.SetBlock(granite, new BlockPos(gx, gy, gz + 1, 0));
+                }
+                sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, steerDir: 0, braked: false);
+                for (int i = 0; i < 10; i++) yield return 0.05;
+                bool narrowBlocked = t2.BlockedGap;
+                for (int gy = ty + 1; gy <= ty + 2; gy++)
+                {
+                    ba.SetBlock(0, new BlockPos(gx, gy, gz - 1, 0));
+                    ba.SetBlock(0, new BlockPos(gx, gy, gz + 1, 0));
+                }
+                sleds.CommandTeam(sled2.Id, pace: 0, braked: true);
+
+                // Multiplayer ProtoBuf serialization round-trip + handlebar contention (sled-taken) + HandleInput LetGo
+                bool mpOk;
+                {
+                    var peer = Person("sled-peer", 995202);
+                    var barWorld = sled2.LocalToWorld(new Vec3d(0.5, 2.5, 1.5));
+                    owner.Body.Pos.SetPos(barWorld);
+                    peer.Body.Pos.SetPos(barWorld);
+                    sleds.UseHandlebarAboard(owner.Player, sled2, new BlockPos(0, 2, 1, 0), false);
+                    bool ownerTook = t2.DriverUid == owner.Player.PlayerUID;
+                    peer.Told.Clear();
+                    sleds.UseHandlebarAboard(peer.Player, sled2, new BlockPos(0, 2, 1, 0), false);
+                    bool peerRejected = t2.DriverUid == owner.Player.PlayerUID && peer.Told.Contains("sledwerks-sled-taken");
+                    sleds.HandleInput(owner.Player, new SledInputPacket { PaceStep = 1, SteerDir = 1 });
+                    bool inputApplied = t2.Pace == 1 && t2.SteerDir == 1;
+                    sleds.HandleInput(owner.Player, new SledInputPacket { LetGo = true });
+                    bool released = t2.DriverUid == null;
+
+                    using var ms1 = new MemoryStream();
+                    Serializer.Serialize(ms1, new SledInputPacket { PaceStep = 1, SteerDir = -1, ToggleBrake = true, LetGo = false, UnharnessEntityId = 42, FeedEntityId = 99 });
+                    ms1.Position = 0;
+                    var inRt = Serializer.Deserialize<SledInputPacket>(ms1);
+                    using var ms2 = new MemoryStream();
+                    Serializer.Serialize(ms2, new SledStatusPacket { Driving = true, SledId = sled2.Id.ToString(), Pace = 3, Braked = true, TeamCount = 8, MinStamina = 0.75f, Speed = 7.5f, PullKg = 120f, BlockedGap = true });
+                    ms2.Position = 0;
+                    var stRt = Serializer.Deserialize<SledStatusPacket>(ms2);
+                    using var ms3 = new MemoryStream();
+                    Serializer.Serialize(ms3, new SledUseAboardPacket { BodyId = sled2.Id.ToString(), X = 0, Y = 2, Z = 1, Sneak = true });
+                    ms3.Position = 0;
+                    var useRt = Serializer.Deserialize<SledUseAboardPacket>(ms3);
+                    bool protoOk = inRt.PaceStep == 1 && inRt.SteerDir == -1 && inRt.ToggleBrake && inRt.FeedEntityId == 99
+                        && stRt.Driving && stRt.TeamCount == 8 && stRt.BlockedGap && useRt.Sneak && useRt.Y == 2;
+                    mpOk = ownerTook && peerRejected && inputApplied && released && protoOk;
+                }
+
+                // Rests() guard for SledWerks items & server ForceProvider
+                bool restsOk = true;
+                var gangItem = sapi.World.GetItem(new AssetLocation("sledwerks:gangline"));
+                var snowItem = sapi.World.GetItem(new AssetLocation("sledwerks:snowhook"));
+                sapi.ObjectCache["villagers.off"] = new[] { "sledwerks" };
+                try
+                {
+                    var hG = EnumHandHandling.NotHandled;
+                    var hS = EnumHandHandling.NotHandled;
+                    gangItem.OnHeldInteractStart(owner.Slot, owner.Body, null, null, true, ref hG);
+                    snowItem.OnHeldInteractStart(owner.Slot, owner.Body, null, null, true, ref hS);
+                    restsOk = hG == EnumHandHandling.NotHandled && hS == EnumHandHandling.NotHandled;
+                }
+                finally { sapi.ObjectCache.Remove("villagers.off"); }
+
+                Despawn(spawned); spawned.Clear();
+                ClearWorld();
+                yield return 0.1;
+
+                Check("snow hook, gen-2/5 distraction & turn obedience, narrow-gap refusal, stamina/satiety/hungry-slowdown/feed, multiplayer ProtoBuf/handlebar lock & Rests()",
+                    rockRef && airRef && staked && hookDrift < 1.2 && pulled && gen2Defl > 0.12 && gen5Defl < 0.04
+                    && turnG5 > turnG2 * 1.15 && narrowBlocked && fedOk && hungrySlowOk && satAfterRun < satBefore
+                    && stamAfterRun < stamBefore - 0.01 && stamRecovered > stamAfterRun && mpOk && restsOk,
+                    $"hook(rock={rockRef},air={airRef},drift={hookDrift:0.00}b,pull={pulled}), defl(g2={gen2Defl:0.00},g5={gen5Defl:0.00}), turn(g2={turnG2:0.00},g5={turnG5:0.00}), narrow={narrowBlocked}, sat({satBefore:0.000}->{satAfterRun:0.000},fed={fedOk},hungry/fed={distHungry:0.00}/{distFed:0.00}b), stam({stamBefore:0.00}->{stamAfterRun:0.00}->{stamRecovered:0.00}), mp={mpOk}, rests={restsOk}");
+            }
+
+            // Check B: Flagship 8-wolf 500-block winter run (>=540 kg cargo+driver mass, driven via real UseHandlebarAboard/HandleInput, >=2 turns, >6.2 b/s, brake <10 b, <1 ms/tick)
+            {
+                var sled8 = MakeSled("sld-8wolf", new Vec3d(sx0 + 28, ty + 2, sz0 + 20), "sledwerks:sledrunner-iron-east", extraCargo: true);
+                double sledMass = sled8.Mass;
+                var barAt0 = sled8.LocalToWorld(new Vec3d(0.5, 2.5, 1.5));
+                owner.Body.Pos.SetPos(barAt0);
+
+                var wolves = new List<EntityAgent>(8);
+                int hitched = 0;
+                for (int row = 0; row < 4; row++)
+                {
+                    int gen = row == 3 ? 5 : 2 + row;
+                    double wx = sx0 + 28 + 1.5 + 2.4 + row * 2.2;
+                    for (int sIdx = 0; sIdx < 2; sIdx++)
+                    {
+                        int side = sIdx == 0 ? -1 : 1;
+                        var wolf = SpawnAnimal("game:wolf-eurasian-adult-male", wx, ty + 1.05, sz0 + 20 + side * 0.72, generation: gen);
+                        wolves.Add(wolf);
+                        spawned.Add(wolf);
+                        sleds.TryHarness(null, wolf, null);
+                        if (sleds.HitchGangline(null, wolf, sled8, new Vec3d(3.0, 1.0, 1.5), forceRow: row, forceSide: side) != null) hitched++;
+                    }
+                }
+                var extra = SpawnAnimal("game:wolf-eurasian-adult-male", sx0 + 32, ty + 1.05, sz0 + 24, generation: 2);
+                spawned.Add(extra);
+                sleds.TryHarness(null, extra, null);
+                bool ninthRej = sleds.HitchGangline(null, extra, sled8, new Vec3d(3.0, 1.0, 1.5)) == null;
+                Despawn(new[] { extra }); spawned.Remove(extra);
+                yield return 0.25;
+
+                var team8 = sleds.GetTeam(sled8.Id);
+                bool formOk = hitched == 8 && ninthRej && team8 != null && team8.Traces.Count == 8 && team8.LeadGeneration == 5;
+
+                // Drive through the real player handlebar & HandleInput flow (zero CommandTeam bypass)
+                barAt0 = sled8.LocalToWorld(new Vec3d(0.5, 2.5, 1.5));
+                owner.Body.Pos.SetPos(barAt0);
+                sleds.UseHandlebarAboard(owner.Player, sled8, new BlockPos(0, 2, 1, 0), false);
+                bool tookBar = team8.DriverUid == owner.Player.PlayerUID;
+                for (int p = 0; p < 3; p++) sleds.HandleInput(owner.Player, new SledInputPacket { PaceStep = 1 });
+                for (int a = 0; a < 30; a++)
+                {
+                    var baPos = sled8.LocalToWorld(new Vec3d(0.5, 2.5, 1.5));
+                    owner.Body.Pos.SetPos(baPos);
+                    yield return 0.05;
+                }
+
+                int leg = 0, turns = 0;
+                double[] legHead = { 0.0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5 };
+                double totalDist = 0, maxJump = 0, maxExcessJump = 0, maxSledJump = 0, maxWolfJump = 0;
+                var prevSled = sled8.Position.Clone();
+                var prevWolves = wolves.Select(w => w.Pos.XYZ.Clone()).ToArray();
+                bool turning = false;
+                long startMs = sapi.World.ElapsedMilliseconds;
+                long prevMs = startMs;
+                int gapLogs = 0;
+
+                for (int step = 0; step < 2200 && (totalDist < 505.0 || turns < 2); step++)
+                {
+                    double px = sled8.Position.X, pz = sled8.Position.Z;
+                    if (!turning)
+                    {
+                        bool hitCorner = leg == 0 ? px >= sx1 - 32 : leg == 1 ? pz >= sz1 - 24 : leg == 2 ? px <= sx0 + 32 : pz <= sz0 + 24;
+                        if (hitCorner) { leg = (leg + 1) & 3; turning = true; sleds.HandleInput(owner.Player, new SledInputPacket { SteerDir = -1 }); }
+                    }
+                    if (turning)
+                    {
+                        double err = GameMath.AngleRadDistance((float)team8.HeadingRad, (float)legHead[leg]);
+                        if (Math.Abs(err) < 0.08)
+                        {
+                            turning = false; turns++;
+                            sleds.HandleInput(owner.Player, new SledInputPacket { SteerDir = 0 });
+                        }
+                        else sleds.HandleInput(owner.Player, new SledInputPacket { SteerDir = -1 });
+                    }
+                    else
+                    {
+                        // Realistic musher course-keeping on straightaways via HandleInput (keeps sled centered on the snow track)
+                        double err = GameMath.AngleRadDistance((float)team8.HeadingRad, (float)legHead[leg]);
+                        int trimSteer = Math.Abs(err) > 0.03 ? (err > 0 ? -1 : 1) : 0;
+                        if (trimSteer != team8.SteerDir)
+                            sleds.HandleInput(owner.Player, new SledInputPacket { SteerDir = trimSteer });
+                    }
+                    var baPos = sled8.LocalToWorld(new Vec3d(0.5, 2.5, 1.5));
+                    owner.Body.Pos.SetPos(baPos);
+
+                    yield return 0.05;
+                    long nowMs = sapi.World.ElapsedMilliseconds;
+                    double realStepDt = Math.Max(0.05, (nowMs - prevMs) * 0.001);
+                    prevMs = nowMs;
+                    double curSpd = Math.Sqrt(sled8.LinearVelocity.X * sled8.LinearVelocity.X + sled8.LinearVelocity.Z * sled8.LinearVelocity.Z);
+                    double ds = sled8.Position.DistanceTo(prevSled);
+                    totalDist += ds;
+                    double simWindow = Math.Max(0.105, realStepDt * 2.1);
+                    double allowStep = Math.Max(9.5, curSpd * 1.15) * simWindow;
+                    if (ds > maxSledJump) maxSledJump = ds;
+                    if (ds > maxJump) maxJump = ds;
+                    if (ds - allowStep > maxExcessJump) maxExcessJump = ds - allowStep;
+                    prevSled.Set(sled8.Position);
+                    for (int wi = 0; wi < wolves.Count; wi++)
+                    {
+                        double dw = wolves[wi].Pos.XYZ.DistanceTo(prevWolves[wi]);
+                        if (dw > maxWolfJump) maxWolfJump = dw;
+                        if (dw > maxJump) maxJump = dw;
+                        if (dw - allowStep > maxExcessJump) maxExcessJump = dw - allowStep;
+                        prevWolves[wi].Set(wolves[wi].Pos.XYZ);
+                    }
+                    if (team8.BlockedGap && gapLogs < 3)
+                    {
+                        gapLogs++;
+                        double lx = wolves.Average(w => w.Pos.X), ly = wolves.Average(w => w.Pos.Y), lz = wolves.Average(w => w.Pos.Z);
+                        sapi.Logger.Notification("[sledtest] GAP step={0} lead=({1:0.0},{2:0.00},{3:0.0}) ty={4}", step, lx, ly, lz, ty);
+                    }
+                    if (step > 0 && step % 200 == 0)
+                    {
+                        var bw = sled8.DirectionToWorld(new Vec3d(1, 0, 0));
+                        double bowDeg = Math.Atan2(bw.Z, bw.X) * GameMath.RAD2DEG;
+                        sapi.Logger.Notification("[sledtest] progress step={0} dist={1:0.0}b turns={2} leg={3} turn={4} spd={5:0.0}b/s bow={6:0}deg/h={7:0}deg stam={8:0.00} gap={9} tr={10}",
+                            step, totalDist, turns, leg, turning, curSpd, bowDeg, team8.HeadingRad * GameMath.RAD2DEG, team8.MinStamina, team8.BlockedGap, team8.Traces.Count);
+                        if (curSpd < 1.0)
+                        {
+                            sapi.Logger.Notification("[sledtest] STALL pos={0} wind={1} drag={2} onGround={3} aliveWolves={4}",
+                                sled8.Position, sled8.Wind, sled8.Drag, sled8.OnGround, wolves.Count(w => w.Alive));
+                        }
+                    }
+                }
+                double avgSpeed = totalDist / Math.Max(0.1, (sapi.World.ElapsedMilliseconds - startMs) * 0.001);
+                int liveAfter = team8.Traces.Count;
+
+                // Server performance benchmark: active 8-wolf team (80 ticks x 2 substeps)
+                var perf = new List<double>(80);
+                var sw = new Stopwatch();
+                for (int tick = 0; tick < 80; tick++)
+                {
+                    sw.Restart();
+                    for (int sub = 0; sub < 2; sub++) sleds.ApplyForces(sled8, 0.025, sapi);
+                    sw.Stop();
+                    perf.Add(sw.Elapsed.TotalMilliseconds);
+                }
+                perf.Sort();
+                double medMs = perf[perf.Count / 2];
+
+                // Shift claw brake stop < 10 blocks via HandleInput
+                double preSpd = Math.Sqrt(sled8.LinearVelocity.X * sled8.LinearVelocity.X + sled8.LinearVelocity.Z * sled8.LinearVelocity.Z);
+                var bStart = sled8.Position.Clone();
+                sleds.HandleInput(owner.Player, new SledInputPacket { SetBrake = true, HasSetBrake = true, SteerDir = 0 });
+                double brakeDist = 0, postSpd = preSpd;
+                for (int step = 0; step < 60; step++)
+                {
+                    yield return 0.05;
+                    brakeDist = sled8.Position.DistanceTo(bStart);
+                    postSpd = Math.Sqrt(sled8.LinearVelocity.X * sled8.LinearVelocity.X + sled8.LinearVelocity.Z * sled8.LinearVelocity.Z);
+                    if (postSpd < 0.25) break;
+                }
+                sleds.HandleInput(owner.Player, new SledInputPacket { LetGo = true });
+                bool letGoOk = team8.DriverUid == null;
+
+                // Idle parked server cost (should be ~0.000 ms/tick)
+                var idlePerf = new List<double>(80);
+                for (int tick = 0; tick < 80; tick++)
+                {
+                    sw.Restart();
+                    for (int sub = 0; sub < 2; sub++) sleds.ApplyForces(sled8, 0.025, sapi);
+                    sw.Stop();
+                    idlePerf.Add(sw.Elapsed.TotalMilliseconds);
+                }
+                idlePerf.Sort();
+                double idleMs = idlePerf[idlePerf.Count / 2];
+
+                Despawn(spawned); spawned.Clear();
+                ClearWorld();
+
+                Check("8 wolves pull 580 kg loaded sled via real handlebar/HandleInput >=500 b on snow with >=2 turns at >6.2 b/s, brake <10 b, smooth & <1 ms/tick",
+                    formOk && tookBar && letGoOk && sledMass >= 540 && totalDist >= 500.0 && turns >= 2 && avgSpeed > 6.2
+                    && liveAfter == 8 && preSpd > 4.0 && brakeDist < 10.0 && postSpd < 0.25
+                    && maxJump < 1.50 && maxExcessJump < 0.35 && medMs < 1.0 && idleMs < 0.02,
+                    $"mass={sledMass:0}kg, form={formOk}, bar={tookBar}/{letGoOk}, dist={totalDist:0.0}b, turns={turns}, avgV={avgSpeed:0.00}b/s, traces={liveAfter}/8, brake({preSpd:0.0}->{postSpd:0.00} in {brakeDist:0.00}b), jump={maxJump:0.00}b(sled={maxSledJump:0.00},wolf={maxWolfJump:0.00},excess={maxExcessJump:0.00}b), cost={medMs:0.0000}ms/tick(idle={idleMs:0.0000}ms)");
+            }
+        }
+
+        // ============================================================
+        // P03 Restart Persistence (restart_a / restart_b)
+        // ============================================================
+        IEnumerable<double> TestRestartBefore()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int tx = sp.X + 24, tz = sp.Z + 24;
+            foreach (var w in EnsureChunks(tx - 16, tx + 32, 10, tz - 16, tz + 24)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(tx, 0, tz, 0)));
+            BuildPad(tx - 4, tx + 24, ty, tz - 6, tz + 14, "game:snowblock");
+            yield return 0.1;
+
+            var ba = sapi.World.BlockAccessor;
+            int sx = tx + 4, sy = ty + 1, sz = tz;
+            for (int lx = 0; lx < 3; lx++)
+            {
+                ba.SetBlock(Id("sledwerks:sledrunner-iron-east"), new BlockPos(sx + lx, sy, sz - 1, 0));
+                ba.SetBlock(Id("sledwerks:sledrunner-iron-east"), new BlockPos(sx + lx, sy, sz + 1, 0));
+                for (int lz = -1; lz <= 1; lz++)
+                    ba.SetBlock(Id("sledwerks:sleddeck-east"), new BlockPos(sx + lx, sy + 1, sz + lz, 0));
+            }
+            var barPos = new BlockPos(sx, sy + 2, sz, 0);
+            ba.SetBlock(Id("sledwerks:sledhandlebar-east"), barPos);
+            bool launched = sleds.LaunchSled(null, barPos, out var sled);
+            yield return 0.15;
+
+            int hitched = 0;
+            for (int row = 0; row < 2; row++)
+                for (int sIdx = 0; sIdx < 2; sIdx++)
+                {
+                    int side = sIdx == 0 ? -1 : 1;
+                    var wolf = SpawnAnimal("game:wolf-eurasian-adult-male", sx + 5.2 + row * 2.2, ty + 1.05, sz + side * 0.72, generation: 2 + row);
+                    sleds.TryHarness(null, wolf, null);
+                    if (sleds.HitchGangline(null, wolf, sled, new Vec3d(3.0, 1.0, 1.5), forceRow: row, forceSide: side) != null) hitched++;
+                }
+            var hook = sleds.StakeSnowHook(null, null, new BlockPos(sx - 1, ty, sz, 0), explicitBody: sled);
+
+            // Also test a 0-wolf snow-hooked sled surviving restart
+            var solo = MakeSled("sld-solo-hook", new Vec3d(sx + 2, ty + 2, sz + 8), "sledwerks:sledrunner-iron-east");
+            solo.SetTag("sld.solo", "1");
+            yield return 0.25;
+            var soloHook = sleds.StakeSnowHook(null, null, new BlockPos(sx, ty, sz + 8, 0), explicitBody: solo);
+            yield return 0.25;
+            sled.SetTag("sld.savepose", FormattableString.Invariant($"{sled.Position.X:R};{sled.Position.Y:R};{sled.Position.Z:R}"));
+
+            Check("sled restart setup saved 4-wolf sled, brake tag, snow hook & 0-wolf hooked sled",
+                launched && hitched == 4 && hook != null && soloHook != null,
+                $"launch={launched}, gang={hitched}/4, hook={hook != null}, soloHook={soloHook != null}, brakeTag={sled?.Tags.GetValueOrDefault(SledTeamSystem.SledBrakeTag)}");
+        }
+
+        IEnumerable<double> TestRestartAfter()
+        {
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int tx = sp.X + 24, tz = sp.Z + 24;
+            foreach (var w in EnsureChunks(tx - 16, tx + 32, 10, tz - 16, tz + 24)) yield return w;
+            for (int w = 0; w < 50 && atlas.GetAllBodies().Count == 0; w++) yield return 0.1;
+            yield return 1.2;
+
+            var sled = atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey("sld.savepose"));
+            var solo = atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey("sld.solo"));
+            double posDelta = 999;
+            if (sled != null && sled.Tags.TryGetValue("sld.savepose", out var saved) && saved.Split(';') is { Length: 3 } sp3
+                && double.TryParse(sp3[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double sx)
+                && double.TryParse(sp3[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double sy)
+                && double.TryParse(sp3[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double sz))
+                posDelta = sled.Position.DistanceTo(sx, sy, sz);
+
+            var gangRopes = atlas.Ropes.Where(r => r.Spec?.Kind == SledTeamSystem.GanglineKind && !string.IsNullOrEmpty(r.Note) && r.Note.StartsWith("gang:row=")).ToList();
+            var hookRopes = atlas.Ropes.Where(r => r.Spec?.Kind == SledTeamSystem.SnowHookKind && (r.A.Tie == RopeTie.World || r.B.Tie == RopeTie.World)).ToList();
+            var team = sled != null ? sleds.GetTeam(sled.Id) : null;
+            var soloTeam = solo != null ? sleds.GetTeam(solo.Id) : null;
+            bool brakeRestored = team != null && team.Braked && sled.GetSignal("brake") > 0.5;
+            bool soloRestored = soloTeam != null && soloTeam.SnowHooked && soloTeam.Braked;
+
+            Check("sled restart preserves pose, 4-wolf paired gangline, lead gen, brake signal, staked snow hook & 0-wolf hooked team",
+                sled != null && posDelta < 0.4 && gangRopes.Count == 4 && team != null && team.Traces.Count == 4 && team.LeadGeneration >= 3
+                && hookRopes.Count == 2 && team.SnowHooked && brakeRestored && soloRestored,
+                $"sled={sled != null}, posDelta={posDelta:0.000}b, gang={gangRopes.Count}/4(traces={team?.Traces.Count},leadGen={team?.LeadGeneration}), hooks={hookRopes.Count}/2(hooked={team?.SnowHooked},solo={soloRestored}), brake={brakeRestored}");
+            ClearWorld();
+        }
+
+        // ============================================================
+        // P05: Cross-Mod Interop (SledWerks + freshly built Horizons & Hulls + RopeWerks)
+        // ============================================================
+        IEnumerable<double> TestInterop()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int ox = sp.X + 16, oz = sp.Z + 16;
+            foreach (var w in EnsureChunks(ox - 16, ox + 56, 10, oz - 16, oz + 36)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(ox, 0, oz, 0)));
+            BuildPad(ox - 6, ox + 48, ty, oz - 6, oz + 28, "game:snowblock");
+            yield return 0.1;
+
+            bool hhLoaded = sapi.ModLoader.IsModEnabled("horizonshulls");
+
+            // 1. Real hitched 2-wolf SledWerks snow pull WITH Horizons & Hulls DraftSystem loaded (must NOT clobber SledWerks pull!)
+            var pullSled = MakeSled("interop-pull", new Vec3d(ox + 2, ty + 2, oz + 16), "sledwerks:sledrunner-iron-east");
+            yield return 0.25;
+            var pwL = SpawnAnimal("game:wolf-eurasian-adult-male", ox + 7.2, ty + 1.05, oz + 15.3, generation: 3);
+            var pwR = SpawnAnimal("game:wolf-eurasian-adult-male", ox + 7.2, ty + 1.05, oz + 16.7, generation: 3);
+            yield return 0.1;
+            sleds.TryHarness(null, pwL, null);
+            sleds.TryHarness(null, pwR, null);
+            sleds.HitchGangline(null, pwL, pullSled, new Vec3d(3.0, 1.0, 1.5));
+            sleds.HitchGangline(null, pwR, pullSled, new Vec3d(3.0, 1.0, 1.5));
+            double pullX0 = pullSled.Position.X;
+            sleds.CommandTeam(pullSled.Id, pace: 2, headingRad: 0.0, braked: false);
+            for (int i = 0; i < 90; i++) yield return 0.05;
+            double interopPull = pullSled.Position.X - pullX0;
+            Despawn(new Entity[] { pwL, pwR });
+            ClearWorld();
+
+            // 2. Runner sled grips a Horizons & Hulls plank ship deck without skating off
+            var deck = atlas.CreateBody("interop-deck", new Vec3d(ox + 4, ty + 2, oz + 4));
+            for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) deck.SetBlock(x, 0, z, "horizonshulls:planking-oak");
+            deck.IsAnchored = true;
+            var sled = MakeSled("interop-sled", new Vec3d(ox + 4, ty + 4, oz + 4), "sledwerks:sledrunner-iron-east");
+            yield return 0.5;
+            double x0 = sled.Position.X;
+            sled.Wake();
+            sled.LinearVelocity = new Vec3d(2.0, 0, 0);
+            for (int i = 0; i < 40; i++) yield return 0.05;
+            double deckSlide = Math.Abs(sled.Position.X - x0);
+            double endV = Math.Sqrt(sled.LinearVelocity.X * sled.LinearVelocity.X + sled.LinearVelocity.Z * sled.LinearVelocity.Z);
+
+            // 3. Cross-mod unharness fidelity (zero harness transmutation in EITHER direction)
+            var p1 = Person("interop-p1", 995301);
+            var p2 = Person("interop-p2", 995302);
+            var wSled = SpawnAnimal("game:wolf-eurasian-adult-male", ox + 10, ty + 1.05, oz + 4, generation: 2);
+            var wHh = SpawnAnimal("game:wolf-eurasian-adult-male", ox + 12, ty + 1.05, oz + 4, generation: 2);
+            yield return 0.1;
+            bool sledHar = sleds.TryHarness(null, wSled, null)
+                && wSled.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "") == "sledwerks:sledharness";
+
+            var draftSys = sapi.ModLoader.Systems.FirstOrDefault(s => s.GetType().FullName == "HorizonsHulls.DraftSystem");
+            bool noTransmute = false;
+            if (draftSys != null)
+            {
+                var eqM = draftSys.GetType().GetMethod("EquipHarness");
+                var unM = draftSys.GetType().GetMethod("Unharness");
+                bool hhHar = eqM != null && (bool)eqM.Invoke(draftSys, new object[] { null, null, wHh });
+                bool hhTagged = wHh.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "") == "horizonshulls:harness";
+                // SledWerks unharnessing an H&H-harnessed wolf must return horizonshulls:harness
+                bool un1 = sleds.Unharness(p1.Player, wHh);
+                string got1 = p1.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack?.Collectible?.Code?.ToString() ?? "";
+                // H&H DraftSystem unharnessing a SledWerks-harnessed wolf must return sledwerks:sledharness
+                bool un2 = unM != null && (bool)unM.Invoke(draftSys, new object[] { p2.Player, wSled });
+                string got2 = p2.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack?.Collectible?.Code?.ToString() ?? "";
+                noTransmute = hhHar && hhTagged && un1 && got1 == "horizonshulls:harness" && un2 && got2 == "sledwerks:sledharness";
+            }
+
+            // 4. Foreign-body handlebar guard: ParkSled must refuse a foreign Horizons & Hulls body even if it holds a sledhandlebar block
+            deck.SetBlock(0, 1, 0, "sledwerks:sledhandlebar-east");
+            bool foreignParkRefused = !sleds.ParkSled(p1.Player, deck) && atlas.GetBody(deck.Id) != null;
+
+            Despawn(new Entity[] { wSled, wHh });
+            ClearWorld();
+
+            Check("cross-mod interop with Horizons & Hulls: active 2-wolf sled pull unblocked, zero harness transmutation both ways, foreign-body handlebar guard, and ship-deck grip holds",
+                hhLoaded && interopPull > 6.0 && sledHar && noTransmute && foreignParkRefused && deckSlide < 1.5 && endV < 0.25,
+                $"hhLoaded={hhLoaded}, pull2W={interopPull:0.00}b, sledHar={sledHar}, noTransmute={noTransmute}, foreignGuard={foreignParkRefused}, deckSlide={deckSlide:0.00}b, endV={endV:0.00}");
+        }
+
+        // ============================================================
+        // P04 Live-Client Visual Showcase Scene (isolated scratch capture)
+        // ============================================================
+        Guid visualSledId;
+
+        IEnumerable<double> SetupVisualScene()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int ox = sp.X, oz = sp.Z;
+            foreach (var w in EnsureChunks(ox - 16, ox + 72, 10, oz - 16, oz + 24)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(ox, 0, oz, 0)));
+            BuildPad(ox - 10, ox + 64, ty, oz - 12, oz + 16, "game:snowblock", sync: true);
+            var ba = sapi.World.BlockAccessor;
+            // Showcase parts row ashore along z = oz - 5
+            ba.SetBlock(Id("sledwerks:sledrunner-wood-east"), new BlockPos(ox + 2, ty + 1, oz - 5, 0));
+            ba.SetBlock(Id("sledwerks:sledrunner-bone-east"), new BlockPos(ox + 4, ty + 1, oz - 5, 0));
+            ba.SetBlock(Id("sledwerks:sledrunner-iron-east"), new BlockPos(ox + 6, ty + 1, oz - 5, 0));
+            ba.SetBlock(Id("sledwerks:sleddeck-east"), new BlockPos(ox + 8, ty + 1, oz - 5, 0));
+            ba.SetBlock(Id("sledwerks:sledhandlebar-east"), new BlockPos(ox + 10, ty + 1, oz - 5, 0));
+            yield return 0.15;
+
+            var sled = MakeSled("visual-sled", new Vec3d(ox + 4, ty + 2, oz + 2), "sledwerks:sledrunner-iron-east");
+            visualSledId = sled.Id;
+            yield return 0.25;
+            for (int row = 0; row < 2; row++)
+                for (int sIdx = 0; sIdx < 2; sIdx++)
+                {
+                    int side = sIdx == 0 ? -1 : 1;
+                    var wolf = SpawnAnimal("game:wolf-eurasian-adult-male", ox + 8.5 + row * 2.2, ty + 1.05, oz + 2 + side * 0.72, generation: 3 + row);
+                    sleds.TryHarness(null, wolf, null);
+                    sleds.HitchGangline(null, wolf, sled, new Vec3d(3.0, 1.0, 1.5), forceRow: row, forceSide: side);
+                }
+            sleds.StakeSnowHook(null, null, new BlockPos(ox + 2, ty, oz + 2, 0), explicitBody: sled);
+            yield return 0.2;
+            Check("visual showcase scene ready", true, $"origin=({ox},{ty},{oz}) sled={sled.Position}");
+        }
+
+        IEnumerable<double> RunVisualScene()
+        {
+            var sled = atlas.GetBody(visualSledId) ?? atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey(SledTeamSystem.SledTag));
+            if (sled == null) { Check("visual run", false, "no sled"); yield break; }
+            sleds.PullSnowHook(null, sled);
+            var player = sapi.World.AllOnlinePlayers.FirstOrDefault() as IServerPlayer;
+            if (player != null)
+            {
+                var barAt = sled.LocalToWorld(new Vec3d(1.15, 2.25, 1.5));
+                player.Entity.TeleportToDouble(barAt.X, barAt.Y, barAt.Z);
+                yield return 0.7;
+                sleds.UseHandlebarAboard(player, sled, new BlockPos(0, 2, 1, 0), false);
+                sleds.HandleInput(player, new SledInputPacket { PaceStep = 1 });
+                sleds.HandleInput(player, new SledInputPacket { PaceStep = 1 });
+            }
+            else sleds.CommandTeam(sled.Id, pace: 2, headingRad: 0.0, braked: false);
+            for (int i = 0; i < 120; i++) yield return 0.05;
+            var team = sleds.GetTeam(sled.Id);
+            Check("visual run active", team != null && team.Pace >= 2, $"pos={sled.Position} spd={sled.LinearVelocity.Length():0.0} driver={team?.DriverUid}");
+        }
+    }
+}

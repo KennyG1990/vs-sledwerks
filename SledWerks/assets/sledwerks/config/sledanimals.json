@@ -11,16 +11,16 @@
   "requireTamed": false,
   "minGeneration": 2,
   "massKg": 76,
-  "sustainedPullN": 120,
-  "burstPullN": 450,
+  "sustainedPullN": 165,
+  "burstPullN": 480,
   "walkSpeed": 2.6,
-  "trotSpeed": 5.2,
-  "canterSpeed": 8.2,
+  "trotSpeed": 5.4,
+  "canterSpeed": 8.6,
   "turnRadius": 2.4,
   "minGapWidth": 1.2,
   "hitchY": 0.65,
-  "staminaSec": 36.0,
-  "recoverySec": 16.0
+  "staminaSec": 90.0,
+  "recoverySec": 18.0
  },
  {
   "id": "dog",
@@ -36,15 +36,15 @@
   "requireTamed": false,
   "minGeneration": 0,
   "massKg": 40,
-  "sustainedPullN": 80,
-  "burstPullN": 300,
+  "sustainedPullN": 110,
+  "burstPullN": 340,
   "walkSpeed": 2.6,
-  "trotSpeed": 5.4,
-  "canterSpeed": 8.4,
+  "trotSpeed": 5.6,
+  "canterSpeed": 8.8,
   "turnRadius": 2.0,
   "minGapWidth": 1.0,
   "hitchY": 0.55,
-  "staminaSec": 40.0,
-  "recoverySec": 15.0
+  "staminaSec": 96.0,
+  "recoverySec": 16.0
  }
 ]

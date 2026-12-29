@@ -2,9 +2,9 @@
  "textureWidth": 16,
  "textureHeight": 16,
  "textures": {
-  "rope": "game:block/cloth/reedrope",
-  "metal": "game:block/metal/plate/iron",
-  "leather": "game:block/leather/plain"
+  "rope": "sledwerks:block/sledrope",
+  "metal": "sledwerks:block/sledmetal",
+  "leather": "sledwerks:block/sledleather"
  },
  "elements": [
   {

@@ -9,6 +9,7 @@ When deep winter slows travel on foot to a crawl, build a light wooden sled on d
 | Part | What it does |
 |---|---|
 | **Sled Runner** (`wood`, `bone`, `iron`) | Directional low-friction runners that glide swiftly on snow, faster with drift on ice, and scrape to a halt on thawed bare soil. |
+| **Slatted Sled Deck** | Lightweight lashed wooden cargo bed (30 kg) that spans parallel runners and supports chests, baskets, and rear handlebars flush without weighing down the team. |
 | **Sled Handlebar** | Rear musher handlebar with footboard and foot-operated iron claw brake. Sneak + right-click ashore to ready your sled; right-click aboard to drive; Shift stomps the claw brake; Sneak + right-click when stopped to park back into blocks. |
 | **Sled Gangline** | Braided central towline with paired staggered branch traces for hitching 2 to 8 harnessed animals two-by-two without tangling. |
 | **Snow Hook** | Twin-fluke iron anchor on a short towline. Stake into snow or soft earth within 8 blocks of a sled to hold the team fast while away. |
@@ -28,13 +29,14 @@ When deep winter slows travel on foot to a crawl, build a light wooden sled on d
 - **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.9+`)
 - **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.8+`)
 
-## Build
+## Build & Verify
 
 ```powershell
 python tools/build.py
+python tools/test.py all
 ```
 
-Outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`.
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `mvp`, `team`, `restart`, `standalone`, and `interop`).
 
 ## Direction & Tracking
 

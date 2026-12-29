@@ -35,7 +35,7 @@ def ver(root):
     return ".".join(parts), raw
 
 
-def compile_mod(name, src, refs, root):
+def compile_mod(name, src, refs, root, strict=False):
     d = OBJ / name
     d.mkdir(parents=True, exist_ok=True)
     asm_v, info_v = ver(root)
@@ -59,12 +59,12 @@ def compile_mod(name, src, refs, root):
     {"".join(f'<Reference Include="{r}" Private="false" />' for r in refs)}
   </ItemGroup>
 </Project>""", "utf-8")
-    r = subprocess.run(
-        ["dotnet", "build", str(d), "-c", "Release", "-o", str(OUT / name), "--nologo", "-v", "q", "-p:UseSharedCompilation=false", "-nodeReuse:false"],
-        capture_output=True, text=True
-    )
-    if r.returncode != 0:
-        print(f"BUILD FAILED: {name}\n{r.stdout}\n{r.stderr}", file=sys.stderr)
+    cmd = ["dotnet", "build", str(d), "-c", "Release", "-o", str(OUT / name), "--nologo", "-v", "q", "-p:UseSharedCompilation=false", "-nodeReuse:false"]
+    if strict:
+        cmd.append("-warnaserror")
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or (strict and ": warning " in (r.stdout + r.stderr)):
+        print(f"BUILD FAILED OR WARNED: {name}\n{r.stdout}\n{r.stderr}", file=sys.stderr)
         sys.exit(1)
     return OUT / name / f"{name}.dll"
 
@@ -96,7 +96,7 @@ atlas_dll = compile_mod(
 )
 
 ropes_dll = compile_mod("RopeWerks", ROPEWERKS / "src", GAME + [atlas_dll], ROPEWERKS)
-sled_dll = compile_mod("SledWerks", MOD / "src", GAME + [atlas_dll, ropes_dll], MOD)
+sled_dll = compile_mod("SledWerks", MOD / "src", GAME + [atlas_dll, ropes_dll], MOD, strict=True)
 
 ver_str = json.loads((MOD / "modinfo.json").read_text("utf-8"))["version"]
 pack(DIST / "atlasphysics.zip", ATLAS_WT, atlas_dll, ATLAS_WT.parent / "LICENSE")

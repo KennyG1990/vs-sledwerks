@@ -43,19 +43,19 @@
  ],
  "texturesByType": {
   "*-wood-*": {
-   "wood": { "base": "game:block/wood/planks/oak1" },
-   "shoe": { "base": "game:block/wood/planks/oak1" },
-   "metal": { "base": "game:block/metal/plate/iron" }
+   "wood": { "base": "sledwerks:block/sledwood" },
+   "shoe": { "base": "sledwerks:block/sledwood" },
+   "metal": { "base": "sledwerks:block/sledmetal" }
   },
   "*-bone-*": {
-   "wood": { "base": "game:block/wood/planks/oak1" },
-   "shoe": { "base": "game:block/creature/bone" },
-   "metal": { "base": "game:block/metal/plate/iron" }
+   "wood": { "base": "sledwerks:block/sledwood" },
+   "shoe": { "base": "sledwerks:block/sledshoe_bone" },
+   "metal": { "base": "sledwerks:block/sledmetal" }
   },
   "*-iron-*": {
-   "wood": { "base": "game:block/wood/planks/oak1" },
-   "shoe": { "base": "game:block/metal/plate/iron" },
-   "metal": { "base": "game:block/metal/plate/iron" }
+   "wood": { "base": "sledwerks:block/sledwood" },
+   "shoe": { "base": "sledwerks:block/sledshoe_iron" },
+   "metal": { "base": "sledwerks:block/sledmetal" }
   }
  },
  "shapeByType": {
@@ -111,10 +111,10 @@
   ]
  },
  "collisionSelectionBoxByType": {
-  "*-north": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 0 },
-  "*-east": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 270 },
-  "*-south": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 180 },
-  "*-west": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 90 }
+  "*-north": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 1.0, "z2": 1.0, "rotateY": 0 },
+  "*-east": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 1.0, "z2": 1.0, "rotateY": 270 },
+  "*-south": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 1.0, "z2": 1.0, "rotateY": 180 },
+  "*-west": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 1.0, "z2": 1.0, "rotateY": 90 }
  },
  "guiTransform": {
   "rotation": { "x": -22.6, "y": -135.3, "z": 0 },

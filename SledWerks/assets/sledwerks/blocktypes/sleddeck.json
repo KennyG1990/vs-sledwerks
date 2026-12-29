@@ -1,0 +1,76 @@
+{
+ "code": "sleddeck",
+ "class": "SledWerks.SledDeck",
+ "sidesolid": {
+  "all": false,
+  "up": true
+ },
+ "sideopaque": {
+  "all": false
+ },
+ "sideao": {
+  "all": false
+ },
+ "rainPermeable": true,
+ "lightAbsorption": 0,
+ "replaceable": 900,
+ "resistance": 2.0,
+ "maxstacksize": 32,
+ "blockmaterial": "Wood",
+ "sounds": {
+  "place": "game:block/planks",
+  "hit": "game:block/planks",
+  "walk": "game:walk/wood",
+  "break": "game:block/planks"
+ },
+ "variantgroups": [
+  {
+   "code": "side",
+   "states": [
+    "north",
+    "east",
+    "south",
+    "west"
+   ]
+  }
+ ],
+ "shapeByType": {
+  "*-north": { "base": "block/sleddeck", "rotateY": 0 },
+  "*-east": { "base": "block/sleddeck", "rotateY": 270 },
+  "*-south": { "base": "block/sleddeck", "rotateY": 180 },
+  "*-west": { "base": "block/sleddeck", "rotateY": 90 }
+ },
+ "attributes": {
+  "atlasMass": 30,
+  "atlasLeaky": true,
+  "handbook": {
+   "extraSections": [
+    {
+     "title": "sledwerks:hb-sleddeck-use-title",
+     "text": "sledwerks:hb-sleddeck-use-text"
+    }
+   ]
+  }
+ },
+ "creativeinventory": {
+  "general": [
+   "*-north"
+  ],
+  "mechanics": [
+   "*-north"
+  ]
+ },
+ "collisionSelectionBox": {
+  "x1": 0.0,
+  "y1": 0.0,
+  "z1": 0.0,
+  "x2": 1.0,
+  "y2": 1.0,
+  "z2": 1.0
+ },
+ "guiTransform": {
+  "rotation": { "x": -22.6, "y": -135.3, "z": 0 },
+  "scale": 0.95,
+  "origin": { "x": 0.5, "y": 0.5, "z": 0.5 }
+ }
+}

@@ -1,0 +1,15 @@
+{
+  "type": "code",
+  "modid": "sledrobot",
+  "name": "SledWerks Test Harness",
+  "version": "0.1.0",
+  "description": "Disposable dedicated-server test runner for SledWerks and Layer-0 atlasRunner contacts (never included in release archives).",
+  "authors": ["Moshine"],
+  "side": "Server",
+  "dependencies": {
+    "game": "1.22.7",
+    "atlasphysics": "0.3.0-rc.9",
+    "ropewerks": "0.1.0-rc.8",
+    "sledwerks": "0.1.0-rc.1"
+  }
+}

@@ -1,0 +1,28 @@
+{
+ "ingredientPattern": "PSP,T_T,P_P",
+ "width": 3,
+ "height": 3,
+ "ingredients": {
+  "S": {
+   "type": "item",
+   "tags": [ "tool-saw" ],
+   "isTool": true,
+   "toolDurabilityCost": 3
+  },
+  "P": {
+   "type": "item",
+   "code": "game:plank-*",
+   "quantity": 1
+  },
+  "T": {
+   "type": "item",
+   "code": "game:flaxtwine",
+   "quantity": 1
+  }
+ },
+ "output": {
+  "type": "block",
+  "code": "sleddeck-north",
+  "quantity": 4
+ }
+}

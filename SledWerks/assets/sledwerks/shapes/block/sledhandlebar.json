@@ -2,9 +2,9 @@
  "textureWidth": 16,
  "textureHeight": 16,
  "textures": {
-  "wood": "game:block/wood/planks/oak1",
-  "metal": "game:block/metal/plate/iron",
-  "leather": "game:block/leather/plain"
+  "wood": "sledwerks:block/sledwood",
+  "metal": "sledwerks:block/sledmetal",
+  "leather": "sledwerks:block/sledleather"
  },
  "elements": [
   {

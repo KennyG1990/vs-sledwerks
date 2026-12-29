@@ -21,6 +21,7 @@ namespace SledWerks
         [ProtoMember(5)] public bool HasSetBrake;
         [ProtoMember(6)] public bool LetGo;
         [ProtoMember(7)] public long UnharnessEntityId;
+        [ProtoMember(8)] public long FeedEntityId;
     }
 
     [ProtoContract]
@@ -54,6 +55,7 @@ namespace SledWerks
         public override void Start(ICoreAPI api)
         {
             api.RegisterBlockClass("SledWerks.SledRunner", typeof(BlockSledRunner));
+            api.RegisterBlockClass("SledWerks.SledDeck", typeof(BlockSledDeck));
             api.RegisterBlockClass("SledWerks.SledHandlebar", typeof(BlockSledHandlebar));
             api.RegisterItemClass("SledWerks.SledHarness", typeof(ItemSledHarness));
             api.RegisterItemClass("SledWerks.Gangline", typeof(ItemGangline));
@@ -63,6 +65,38 @@ namespace SledWerks
                 .RegisterMessageType<SledInputPacket>()
                 .RegisterMessageType<SledStatusPacket>()
                 .RegisterMessageType<SledUseAboardPacket>();
+        }
+
+        public static bool Rests(ICoreAPI api)
+        {
+            if (api?.ObjectCache == null || !api.ObjectCache.TryGetValue("villagers.off", out var raw)) return false;
+            if (raw is IEnumerable<string> list)
+            {
+                foreach (var s in list)
+                    if (string.Equals(s, "sledwerks", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        public static bool IsSledFeedItem(ItemStack stack)
+        {
+            string path = stack?.Collectible?.Code?.Path;
+            if (string.IsNullOrEmpty(path)) return false;
+            return path.Contains("meat", StringComparison.OrdinalIgnoreCase)
+                || path.Contains("poultry", StringComparison.OrdinalIgnoreCase)
+                || path.Contains("fish", StringComparison.OrdinalIgnoreCase)
+                || path.Contains("fat", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("bone", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static double MinLocalY(ISubGridBody body)
+        {
+            if (body == null) return 0.0;
+            var cells = body.GetBlockPositions();
+            if (cells == null || cells.Count == 0) return 0.0;
+            int minY = int.MaxValue;
+            for (int i = 0; i < cells.Count; i++) if (cells[i].Y < minY) minY = cells[i].Y;
+            return minY == int.MaxValue ? 0.0 : minY;
         }
 
         public static BlockFacing FacingFromLook(Entity by)
@@ -127,6 +161,33 @@ namespace SledWerks
     }
 
     /// <summary>
+    /// Lightweight slatted wooden sled deck (<c>sledwerks:sleddeck-{north|east|south|west}</c>, 30 kg).
+    /// Bridges parallel runners into a light winter cargo bed that supports chests, baskets, and rear handlebars flush.
+    /// </summary>
+    public sealed class BlockSledDeck : Block
+    {
+        public BlockFacing Side => BlockFacing.FromCode(Variant["side"]) ?? BlockFacing.NORTH;
+
+        public override bool TryPlaceBlock(IWorldAccessor world, IPlayer by, ItemStack stack, BlockSelection sel, ref string failure)
+        {
+            if (!CanPlaceBlock(world, by, sel, ref failure)) return false;
+            var best = SledModSystem.FacingFromLook(by?.Entity);
+            if (world.GetBlock(CodeWithVariant("side", best.Code)) is not { } b) { failure = "__ignore__"; return false; }
+            world.BlockAccessor.SetBlock(b.Id, sel.Position, stack);
+            return true;
+        }
+
+        public override AssetLocation GetRotatedBlockCode(int angle) =>
+            CodeWithVariant("side", SledModSystem.RotatedFacing(Side, angle / 90).Code);
+
+        public override ItemStack[] GetDrops(IWorldAccessor world, BlockPos pos, IPlayer by, float much = 1) =>
+            new[] { OnPickBlock(world, pos) };
+
+        public override ItemStack OnPickBlock(IWorldAccessor world, BlockPos pos) =>
+            new(world.GetBlock(CodeWithVariant("side", "north")) ?? this);
+    }
+
+    /// <summary>
     /// Rear musher handlebar with standing footboard and foot-operated iron claw brake
     /// (<c>sledwerks:sledhandlebar-{north|east|south|west}</c>).
     /// Sneak + right-click ashore readies connected blocks as a sled; right-click aboard takes the handlebar;
@@ -156,7 +217,7 @@ namespace SledWerks
 
         public override bool OnBlockInteractStart(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel)
         {
-            if (blockSel?.Position == null) return false;
+            if (blockSel?.Position == null || SledModSystem.Rests(world.Api)) return false;
             var atlas = world.Api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
             bool sneak = byPlayer?.Entity?.Controls.Sneak == true;
             if (atlas != null && atlas.TryFindAboard(blockSel.Position, out var body, out var cell))
@@ -172,6 +233,7 @@ namespace SledWerks
         }
 
         public override WorldInteraction[] GetPlacedBlockInteractionHelp(IWorldAccessor world, BlockSelection selection, IPlayer forPlayer) =>
+            SledModSystem.Rests(world?.Api) ? Array.Empty<WorldInteraction>() :
             new[]
             {
                 new WorldInteraction { ActionLangCode = "sledwerks:use-sledhandlebar-reins", MouseButton = EnumMouseButton.Right },
@@ -187,6 +249,7 @@ namespace SledWerks
     {
         public override void OnHeldInteractStart(ItemSlot slot, EntityAgent byEntity, BlockSelection blockSel, EntitySelection entitySel, bool firstEvent, ref EnumHandHandling handling)
         {
+            if (SledModSystem.Rests(api)) return;
             handling = EnumHandHandling.PreventDefault;
             if (!firstEvent || !byEntity.Alive || (byEntity as EntityPlayer)?.Player is not IServerPlayer sp) return;
             var sys = (api as ICoreServerAPI)?.ModLoader.GetModSystem<SledTeamSystem>();
@@ -194,13 +257,14 @@ namespace SledWerks
             if (sys == null || atlas == null) return;
             if (entitySel?.Entity is not { Alive: true } target || target is EntityPlayer) return;
             var eye = atlas.PosInWorld(byEntity).XYZ.AddCopy(0, byEntity.LocalEyePos?.Y ?? 1.6, 0);
-            if (target.ServerPos.XYZ.AddCopy(0, 0.7, 0).DistanceTo(eye) > 6.5) return;
+            if (target.Pos.XYZ.AddCopy(0, 0.7, 0).DistanceTo(eye) > 6.5) return;
 
             if (byEntity.Controls.Sneak) sys.Unharness(sp, target);
             else sys.TryHarness(sp, target, slot);
         }
 
         public override WorldInteraction[] GetHeldInteractionHelp(ItemSlot inSlot) =>
+            SledModSystem.Rests(api) ? Array.Empty<WorldInteraction>() :
             new[]
             {
                 new WorldInteraction { ActionLangCode = "sledwerks:help-sledharness-fit", MouseButton = EnumMouseButton.Right },
@@ -217,6 +281,7 @@ namespace SledWerks
     {
         public override void OnHeldInteractStart(ItemSlot slot, EntityAgent byEntity, BlockSelection blockSel, EntitySelection entitySel, bool firstEvent, ref EnumHandHandling handling)
         {
+            if (SledModSystem.Rests(api)) return;
             handling = EnumHandHandling.PreventDefault;
             if (!firstEvent || !byEntity.Alive || (byEntity as EntityPlayer)?.Player is not IServerPlayer sp) return;
             var sys = (api as ICoreServerAPI)?.ModLoader.GetModSystem<SledTeamSystem>();
@@ -226,7 +291,7 @@ namespace SledWerks
             var eye = atlas.PosInWorld(byEntity).XYZ.AddCopy(0, byEntity.LocalEyePos?.Y ?? 1.6, 0);
             if (entitySel?.Entity is { Alive: true } target && !(target is EntityPlayer))
             {
-                if (target.ServerPos.XYZ.AddCopy(0, 0.7, 0).DistanceTo(eye) > 6.5) return;
+                if (target.Pos.XYZ.AddCopy(0, 0.7, 0).DistanceTo(eye) > 6.5) return;
                 if (byEntity.Controls.Sneak) sys.UnhitchGangline(sp, target);
                 else sys.HitchGanglineFromPending(sp, target);
                 return;
@@ -244,6 +309,7 @@ namespace SledWerks
         }
 
         public override WorldInteraction[] GetHeldInteractionHelp(ItemSlot inSlot) =>
+            SledModSystem.Rests(api) ? Array.Empty<WorldInteraction>() :
             new[]
             {
                 new WorldInteraction { ActionLangCode = "sledwerks:help-gangline-clip", MouseButton = EnumMouseButton.Right },
@@ -260,6 +326,7 @@ namespace SledWerks
     {
         public override void OnHeldInteractStart(ItemSlot slot, EntityAgent byEntity, BlockSelection blockSel, EntitySelection entitySel, bool firstEvent, ref EnumHandHandling handling)
         {
+            if (SledModSystem.Rests(api)) return;
             handling = EnumHandHandling.PreventDefault;
             if (!firstEvent || !byEntity.Alive || (byEntity as EntityPlayer)?.Player is not IServerPlayer sp) return;
             var sys = (api as ICoreServerAPI)?.ModLoader.GetModSystem<SledTeamSystem>();
@@ -283,6 +350,7 @@ namespace SledWerks
         }
 
         public override WorldInteraction[] GetHeldInteractionHelp(ItemSlot inSlot) =>
+            SledModSystem.Rests(api) ? Array.Empty<WorldInteraction>() :
             new[]
             {
                 new WorldInteraction { ActionLangCode = "sledwerks:help-snowhook-stake", MouseButton = EnumMouseButton.Right },
@@ -291,8 +359,157 @@ namespace SledWerks
     }
 
     /// <summary>
-    /// Client-side musher controls, aboard handlebar interaction, snow-runner spray particles,
-    /// cold-air muzzle breath puffs on harnessed animals, and snow-glide / claw-brake audio.
+    /// Renders the stitched leather-and-brass sled harness collar on nearby harnessed wolves and sled dogs
+    /// without patching vanilla entity shapes (zero server cost, cleanly disposed on exit/reload).
+    /// </summary>
+    sealed class WornHarnessRenderer : IRenderer
+    {
+        readonly ICoreClientAPI capi;
+        readonly List<Entity> targets = new();
+        readonly float[] model = Mat4f.Create();
+        MultiTextureMeshRef mesh;
+        bool meshAttempted;
+
+        public double RenderOrder => 0.5;
+        public int RenderRange => 36;
+
+        public WornHarnessRenderer(ICoreClientAPI capi) => this.capi = capi;
+
+        public void SetTargets(Entity[] entities)
+        {
+            targets.Clear();
+            if (entities == null) return;
+            for (int i = 0; i < entities.Length; i++)
+                if (entities[i] is { Alive: true } e) targets.Add(e);
+        }
+
+        bool EnsureMesh()
+        {
+            if (mesh != null && !mesh.Disposed) return true;
+            if (meshAttempted || capi?.World == null) return false;
+            meshAttempted = true;
+            var item = capi.World.GetItem(new AssetLocation("sledwerks:sledharness"));
+            if (item == null) return false;
+            capi.Tesselator.TesselateItem(item, out var md);
+            if (md == null || md.VerticesCount == 0) return false;
+            mesh = capi.Render.UploadMultiTextureMesh(md);
+            return mesh != null && !mesh.Disposed;
+        }
+
+        public void OnRenderFrame(float deltaTime, EnumRenderStage stage)
+        {
+            if (SledModSystem.Rests(capi) || targets.Count == 0 || capi?.World?.Player?.Entity == null || !EnsureMesh()) return;
+            var rpi = capi.Render;
+            var ba = capi.World.BlockAccessor;
+            var cam = capi.World.Player.Entity.CameraPos;
+            var prog = rpi.PreparedStandardShader((int)cam.X, (int)cam.Y, (int)cam.Z);
+            prog.ViewMatrix = rpi.CameraMatrixOriginf;
+            prog.ProjectionMatrix = rpi.CurrentProjectionMatrix;
+            prog.RgbaTint = ColorUtil.WhiteArgbVec;
+            prog.AlphaTest = 0.05f;
+            prog.TempGlowMode = 0;
+            prog.RgbaGlowIn = new Vec4f();
+            prog.SsaoAttn = 0;
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var e = targets[i];
+                if (e == null || !e.Alive) continue;
+                double hy = GameMath.Clamp(e.WatchedAttributes.GetDouble(SledTeamSystem.AttrHitchY, 0.65), 0.25, 3.0);
+                // Vanilla quadruped entities drive model orientation from Pos.Yaw (EntityAgent.BodyYaw remains 0 on wolves).
+                float yaw = e.Pos.Yaw;
+                double wx = e.Pos.X + Math.Sin(yaw) * 0.28;
+                double wy = e.Pos.Y + hy + 0.02;
+                double wz = e.Pos.Z + Math.Cos(yaw) * 0.28;
+
+                // sledharness.json places the rear trace strap along local +Z, so rotate by yaw + PI to trail rearward along the spine.
+                Mat4f.Identity(model);
+                Mat4f.Translate(model, model, (float)(wx - cam.X), (float)(wy - cam.Y), (float)(wz - cam.Z));
+                Mat4f.RotateY(model, model, yaw + MathF.PI);
+                Mat4f.Scale(model, model, 0.88f, 0.88f, 0.88f);
+                Mat4f.Translate(model, model, -0.5f, -0.5f, -0.5f);
+
+                prog.RgbaLightIn = ba.GetLightRGBs((int)Math.Floor(wx), Math.Max(1, (int)Math.Floor(wy)), (int)Math.Floor(wz));
+                prog.ModelMatrix = model;
+                rpi.RenderMultiTextureMesh(mesh, "tex");
+            }
+            prog.Stop();
+        }
+
+        public void Dispose()
+        {
+            mesh?.Dispose();
+            mesh = null;
+            targets.Clear();
+        }
+    }
+
+    /// <summary>Compact bottom-center diegetic musher status banner shown only while holding a sled handlebar.</summary>
+    sealed class SledHudDialog : HudElement
+    {
+        string lastMain = "";
+        string lastSub = "";
+
+        public SledHudDialog(ICoreClientAPI capi) : base(capi) { }
+        public override string ToggleKeyCombinationCode => null;
+        public override bool Focusable => false;
+        public override bool ShouldReceiveKeyboardEvents() => false;
+        public override bool ShouldReceiveMouseEvents() => false;
+        public override double InputOrder => 1.0;
+
+        void Compose()
+        {
+            SingleComposer?.Dispose();
+            var bg = ElementStdBounds.AutosizedMainDialog.WithAlignment(EnumDialogArea.CenterBottom).WithFixedAlignmentOffset(0, -108);
+            var mainB = ElementBounds.Fixed(14, 8, 540, 22);
+            var subB = ElementBounds.Fixed(14, 30, 540, 18);
+            SingleComposer = capi.Gui.CreateCompo("sledwerks-hud", bg)
+                .AddShadedDialogBG(ElementStdBounds.DialogBackground().WithFixedPadding(6), false)
+                .BeginChildElements()
+                .AddDynamicText("", CairoFont.WhiteSmallishText().WithOrientation(EnumTextOrientation.Center), mainB, "main")
+                .AddDynamicText("", CairoFont.WhiteDetailText().WithOrientation(EnumTextOrientation.Center), subB, "sub")
+                .EndChildElements()
+                .Compose();
+        }
+
+        public void Update(SledStatusPacket s)
+        {
+            if (s == null || !s.Driving)
+            {
+                if (IsOpened()) TryClose();
+                lastMain = lastSub = "";
+                return;
+            }
+            if (!IsOpened())
+            {
+                Compose();
+                TryOpen(false);
+            }
+            int paceIdx = GameMath.Clamp(s.Pace, 0, 3);
+            string paceName = Lang.Get("sledwerks:sled-pace-" + paceIdx);
+            int stamPct = GameMath.Clamp((int)Math.Round(s.MinStamina * 100f), 0, 100);
+            string main = Lang.Get("sledwerks:hud-sled-line", paceName, s.Speed, s.TeamCount, stamPct);
+            if (s.Braked) main += "  [" + Lang.Get("sledwerks:hud-sled-brake") + "]";
+            if (s.BlockedGap) main += "  [" + Lang.Get("sledwerks:hud-sled-gap") + "]";
+            string sub = Lang.Get("sledwerks:hud-sled-keys");
+
+            if (main != lastMain)
+            {
+                lastMain = main;
+                SingleComposer?.GetDynamicText("main")?.SetNewText(main);
+            }
+            if (sub != lastSub)
+            {
+                lastSub = sub;
+                SingleComposer?.GetDynamicText("sub")?.SetNewText(sub);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Client-side musher controls, diegetic HUD, aboard handlebar interaction, 3D worn harness rendering,
+    /// twin parallel snow runner tracks, snow-runner spray particles, cold-air muzzle breath puffs,
+    /// and surface-distinct snow/ice/claw-brake audio.
     /// </summary>
     public sealed class SledClient : ModSystem
     {
@@ -300,23 +517,38 @@ namespace SledWerks
         IAtlasPhysicsApi atlas;
         IClientNetworkChannel net;
         SledStatusPacket status;
+        WornHarnessRenderer harnessRenderer;
+        SledHudDialog hud;
         long fxListenerId;
         long inputListenerId;
         readonly BlockPos probe = new(0);
         readonly Dictionary<Guid, double> soundCooldown = new();
+        readonly Dictionary<Guid, (long Ver, double MinY)> minYCache = new();
         double breathTimer;
         bool prevFwd, prevBack, prevSneak;
         int prevSteer;
+        bool freshPress;
 
         public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Client;
+        public override double ExecuteOrder() => 0.65;
 
         public override void StartClientSide(ICoreClientAPI api)
         {
+            if (SledModSystem.Rests(api)) return;
             capi = api;
             atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
+            if (atlas == null) return;
             net = api.Network.GetChannel(SledModSystem.ChannelName);
-            net?.SetMessageHandler<SledStatusPacket>(s => status = s?.Driving == true ? s : null);
+            hud = new SledHudDialog(api);
+            harnessRenderer = new WornHarnessRenderer(api);
+            api.Event.RegisterRenderer(harnessRenderer, EnumRenderStage.Opaque, "sledwerks-wornharness");
+            net?.SetMessageHandler<SledStatusPacket>(s =>
+            {
+                status = s?.Driving == true ? s : null;
+                hud?.Update(status);
+            });
 
+            api.Input.InWorldAction += OnAction;
             api.Event.MouseDown += OnMouseDown;
             fxListenerId = api.Event.RegisterGameTickListener(TickFx, 150);
             inputListenerId = api.Event.RegisterGameTickListener(TickInput, 50);
@@ -326,52 +558,142 @@ namespace SledWerks
         {
             if (capi != null)
             {
+                capi.Input.InWorldAction -= OnAction;
                 capi.Event.MouseDown -= OnMouseDown;
                 if (fxListenerId != 0) capi.Event.UnregisterGameTickListener(fxListenerId);
                 if (inputListenerId != 0) capi.Event.UnregisterGameTickListener(inputListenerId);
+                if (harnessRenderer != null) capi.Event.UnregisterRenderer(harnessRenderer, EnumRenderStage.Opaque);
             }
+            harnessRenderer?.Dispose();
+            harnessRenderer = null;
+            hud?.TryClose();
+            hud?.Dispose();
+            hud = null;
             fxListenerId = 0;
             inputListenerId = 0;
             status = null;
             soundCooldown.Clear();
+            minYCache.Clear();
             base.Dispose();
+        }
+
+        bool Held(string hotkey)
+        {
+            var hk = capi?.Input?.GetHotKeyByCode(hotkey);
+            if (hk?.CurrentMapping == null) return false;
+            int kc = hk.CurrentMapping.KeyCode;
+            var ks = capi.Input.KeyboardKeyState;
+            return kc >= 0 && ks != null && kc < ks.Length && ks[kc];
         }
 
         void OnMouseDown(MouseEvent e)
         {
-            if (e.Button != EnumMouseButton.Right || capi?.World?.Player?.Entity == null || atlas == null || net == null) return;
+            if (e.Button == EnumMouseButton.Right && capi?.Input?.MouseGrabbed == true && !SledModSystem.Rests(capi))
+                freshPress = true;
+        }
+
+        void OnAction(EnumEntityAction action, bool on, ref EnumHandling handled)
+        {
+            if (!on || SledModSystem.Rests(capi) || capi?.World?.Player?.Entity == null || atlas == null || net == null) return;
+            if (status?.Driving == true && action is (EnumEntityAction.Forward or EnumEntityAction.Backward or EnumEntityAction.Left or EnumEntityAction.Right or EnumEntityAction.Jump or EnumEntityAction.Sneak))
+            {
+                // Keep the musher planted on the footboard; raw keys drive pace, steering, and claw brake in TickInput.
+                handled = EnumHandling.PreventDefault;
+                return;
+            }
+            if (action != EnumEntityAction.InWorldRightMouseDown) return;
+            bool fresh = freshPress;
+            freshPress = false;
+            if (!capi.Input.MouseGrabbed) return;
+
+            var me = capi.World.Player.Entity;
+            bool sneak = Held("sneak") || me.Controls.Sneak;
+
+            if (status?.Driving == true)
+            {
+                handled = EnumHandling.PreventDefault;
+                if (!fresh) return;
+                // Sneak + right-click own handlebar attempts to park; any other right-click releases the handlebar cleanly.
+                var selDrv = capi.World.Player.CurrentBlockSelection;
+                if (sneak && selDrv?.Position != null && atlas.TryFindAboard(selDrv.Position, out var drvBody, out var drvCell)
+                    && string.Equals(drvBody.Id.ToString(), status.SledId, StringComparison.OrdinalIgnoreCase)
+                    && drvBody.GetBlockCode(drvCell.X, drvCell.Y, drvCell.Z)?.StartsWith("sledwerks:sledhandlebar-", StringComparison.Ordinal) == true)
+                {
+                    net.SendPacket(new SledUseAboardPacket { BodyId = drvBody.Id.ToString(), X = drvCell.X, Y = drvCell.Y, Z = drvCell.Z, Sneak = true });
+                    return;
+                }
+                net.SendPacket(new SledInputPacket { LetGo = true });
+                status = null;
+                hud?.Update(null);
+                return;
+            }
+
+            var activeSlot = capi.World.Player.InventoryManager.ActiveHotbarSlot;
+            if (fresh && capi.World.Player.CurrentEntitySelection?.Entity is { Alive: true } target && !(target is EntityPlayer)
+                && target.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed))
+            {
+                if (activeSlot?.Empty == true && sneak)
+                {
+                    string hItem = target.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "");
+                    bool ours = string.Equals(hItem, "sledwerks:sledharness", StringComparison.OrdinalIgnoreCase)
+                        || (string.IsNullOrEmpty(hItem) && !capi.ModLoader.IsModEnabled("horizonshulls"));
+                    if (ours)
+                    {
+                        net.SendPacket(new SledInputPacket { UnharnessEntityId = target.EntityId });
+                        capi.World.Player.TriggerFpAnimation(EnumHandInteract.HeldItemInteract);
+                        handled = EnumHandling.PreventDefault;
+                        return;
+                    }
+                }
+                else if (activeSlot?.Empty == false && SledModSystem.IsSledFeedItem(activeSlot.Itemstack))
+                {
+                    net.SendPacket(new SledInputPacket { FeedEntityId = target.EntityId });
+                    capi.World.Player.TriggerFpAnimation(EnumHandInteract.HeldItemInteract);
+                    handled = EnumHandling.PreventDefault;
+                    return;
+                }
+            }
+
             var sel = capi.World.Player.CurrentBlockSelection;
             if (sel?.Position == null) return;
             if (!atlas.TryFindAboard(sel.Position, out var body, out var cell)) return;
             string code = body.GetBlockCode(cell.X, cell.Y, cell.Z);
             if (code == null || !code.StartsWith("sledwerks:sledhandlebar-", StringComparison.Ordinal)) return;
 
-            string held = capi.World.Player.InventoryManager.ActiveHotbarSlot?.Itemstack?.Collectible?.Code?.ToString();
+            string held = activeSlot?.Itemstack?.Collectible?.Code?.ToString();
             if (held != null && (held.StartsWith("ropewerks:coil-", StringComparison.Ordinal) || held == "sledwerks:gangline" || held == "sledwerks:snowhook" || held == "sledwerks:sledharness"))
                 return;
 
+            handled = EnumHandling.PreventDefault;
+            if (!fresh) return;
             net.SendPacket(new SledUseAboardPacket
             {
                 BodyId = body.Id.ToString(),
                 X = cell.X,
                 Y = cell.Y,
                 Z = cell.Z,
-                Sneak = capi.World.Player.Entity.Controls.Sneak
+                Sneak = sneak
             });
-            e.Handled = true;
+            capi.World.Player.TriggerFpAnimation(EnumHandInteract.HeldItemInteract);
         }
 
         void TickInput(float dt)
         {
-            if (status == null || !status.Driving || capi?.World?.Player?.Entity == null || net == null)
+            if (status == null || !status.Driving || capi?.World?.Player?.Entity == null || net == null || SledModSystem.Rests(capi))
             {
                 prevFwd = prevBack = prevSneak = false;
                 prevSteer = 0;
                 return;
             }
-            var c = capi.World.Player.Entity.Controls;
-            bool fwd = c.Forward, back = c.Backward, sneak = c.Sneak;
-            int steer = (c.Left ? 1 : 0) - (c.Right ? 1 : 0);
+            if (!capi.Input.MouseGrabbed)
+            {
+                if (prevSteer != 0) net.SendPacket(new SledInputPacket { SteerDir = 0 });
+                prevFwd = prevBack = prevSneak = false;
+                prevSteer = 0;
+                return;
+            }
+            bool fwd = Held("walkforward"), back = Held("walkbackward"), left = Held("walkleft"), right = Held("walkright"), sneak = Held("sneak");
+            int steer = (left ? 1 : 0) - (right ? 1 : 0);
             int paceStep = (fwd && !prevFwd ? 1 : 0) - (back && !prevBack ? 1 : 0);
             bool brakeToggle = sneak && !prevSneak;
             if (paceStep != 0 || steer != prevSteer || brakeToggle)
@@ -389,8 +711,21 @@ namespace SledWerks
             prevSteer = steer;
         }
 
+        Vec3d RunnerBottomWorld(ISubGridBody b)
+        {
+            if (!minYCache.TryGetValue(b.Id, out var c) || c.Ver != b.BlocksVersion)
+            {
+                if (minYCache.Count > 32) minYCache.Clear();
+                c = (b.BlocksVersion, SledModSystem.MinLocalY(b));
+                minYCache[b.Id] = c;
+            }
+            var com = b.LocalCenterOfMass;
+            return b.LocalToWorld(new Vec3d(com.X, c.MinY, com.Z));
+        }
+
         void TickFx(float dt)
         {
+            if (SledModSystem.Rests(capi)) return;
             var me = capi?.World?.Player?.Entity;
             if (me == null || atlas == null) return;
             var ba = capi.World.BlockAccessor;
@@ -401,41 +736,86 @@ namespace SledWerks
                 if (!b.Tags.ContainsKey(SledTeamSystem.SledTag) || b.IsSleeping) continue;
                 if (b.Position.SquareDistanceTo(myPos) > 48.0 * 48.0) continue;
                 double speed = Math.Sqrt(b.LinearVelocity.X * b.LinearVelocity.X + b.LinearVelocity.Z * b.LinearVelocity.Z);
-                if (speed < 1.2 || !b.OnGround) continue;
+                // Atlas Core syncs LinearVelocity, IsSleeping, and signals to clients (OnGround is server-only), so verify contact directly beneath runnerAt.
+                if (speed < 0.7 || Math.Abs(b.LinearVelocity.Y) > 1.2) continue;
                 bool braked = b.GetSignal("brake") > 0.5;
-                int bx = (int)Math.Floor(b.Position.X), by = Math.Max(1, (int)Math.Floor(b.Position.Y - 1.1)), bz = (int)Math.Floor(b.Position.Z);
+                var runnerAt = RunnerBottomWorld(b);
+                int bx = (int)Math.Floor(runnerAt.X), by = Math.Max(1, (int)Math.Floor(runnerAt.Y - 0.15)), bz = (int)Math.Floor(runnerAt.Z);
                 probe.Set(bx, by, bz);
                 var under = ba.GetBlock(probe, BlockLayersAccess.MostSolid);
+                if (under == null || under.Id == 0 || under.IsLiquid()) continue;
                 probe.Set(bx, by + 1, bz);
                 var top = ba.GetBlock(probe, BlockLayersAccess.MostSolid);
-                bool snowy = under?.BlockMaterial == EnumBlockMaterial.Snow || under?.BlockMaterial == EnumBlockMaterial.Ice
-                    || (under?.snowLevel ?? 0f) > 0.05f || top?.BlockMaterial == EnumBlockMaterial.Snow || (top?.snowLevel ?? 0f) > 0.05f;
+                bool icy = under.BlockMaterial == EnumBlockMaterial.Ice;
+                bool snowy = icy || under.BlockMaterial == EnumBlockMaterial.Snow
+                    || under.snowLevel > 0.05f || top?.BlockMaterial == EnumBlockMaterial.Snow || (top?.snowLevel ?? 0f) > 0.05f;
                 if (!snowy) continue;
 
-                var spray = new SimpleParticleProperties(
-                    braked ? 5f : 2f, braked ? 9f : 4f,
-                    ColorUtil.ToRgba(170, 235, 245, 255),
-                    new Vec3d(b.Position.X - 0.6, b.Position.Y - 0.4, b.Position.Z - 0.6),
-                    new Vec3d(b.Position.X + 0.6, b.Position.Y - 0.1, b.Position.Z + 0.6),
-                    new Vec3f((float)(-b.LinearVelocity.X * 0.25), braked ? 1.1f : 0.45f, (float)(-b.LinearVelocity.Z * 0.25)),
-                    new Vec3f((float)(-b.LinearVelocity.X * 0.10), braked ? 1.8f : 0.9f, (float)(-b.LinearVelocity.Z * 0.10)),
-                    0.45f, 0.55f, 0.18f, 0.35f, EnumParticleModel.Cube);
-                capi.World.SpawnParticles(spray);
-
-                double nextAt = soundCooldown.TryGetValue(b.Id, out var t) ? t : 0;
-                double now = capi.World.ElapsedMilliseconds * 0.001;
-                if (now >= nextAt)
+                // Twin parallel snow runner groove tracks behind the left & right runners
+                if (!icy)
                 {
-                    soundCooldown[b.Id] = now + (braked ? 0.45 : 0.95);
-                    capi.World.PlaySoundAt(new AssetLocation(braked ? "game:sounds/block/snow" : "game:sounds/walk/snow"), b.Position.X, b.Position.Y, b.Position.Z, null, true, 16, braked ? 0.55f : 0.28f);
+                    var bowFace = b.Tags.TryGetValue(SledTeamSystem.SledBowTag, out var bc) ? (BlockFacing.FromCode(bc) ?? BlockFacing.NORTH) : BlockFacing.NORTH;
+                    var fwd = b.DirectionToWorld(new Vec3d(bowFace.Normali.X, 0, bowFace.Normali.Z));
+                    double fLen = Math.Sqrt(fwd.X * fwd.X + fwd.Z * fwd.Z);
+                    if (fLen > 0.1)
+                    {
+                        double fx = fwd.X / fLen, fz = fwd.Z / fLen;
+                        double rx = -fz, rz = fx;
+                        double trackY = Math.Floor(runnerAt.Y - 0.15) + 1.04;
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            double tx = runnerAt.X - fx * 1.15 + rx * (side * 0.92);
+                            double tz = runnerAt.Z - fz * 1.15 + rz * (side * 0.92);
+                            var groove = new SimpleParticleProperties(
+                                2f, 3f,
+                                ColorUtil.ToRgba(185, 118, 146, 178),
+                                new Vec3d(tx - 0.10, trackY, tz - 0.10),
+                                new Vec3d(tx + 0.10, trackY + 0.03, tz + 0.10),
+                                new Vec3f(0, 0, 0),
+                                new Vec3f(0, 0, 0),
+                                6.5f, 0f, 0.34f, 0.42f, EnumParticleModel.Quad);
+                            capi.World.SpawnParticles(groove);
+                        }
+                    }
+                }
+
+                if (speed >= 1.2)
+                {
+                    var spray = new SimpleParticleProperties(
+                        braked ? 6f : 3f, braked ? 11f : 6f,
+                        ColorUtil.ToRgba(210, 222, 238, 255),
+                        new Vec3d(runnerAt.X - 0.7, runnerAt.Y + 0.05, runnerAt.Z - 0.7),
+                        new Vec3d(runnerAt.X + 0.7, runnerAt.Y + 0.32, runnerAt.Z + 0.7),
+                        new Vec3f((float)(-b.LinearVelocity.X * 0.25), braked ? 1.2f : 0.55f, (float)(-b.LinearVelocity.Z * 0.25)),
+                        new Vec3f((float)(-b.LinearVelocity.X * 0.10), braked ? 2.0f : 1.1f, (float)(-b.LinearVelocity.Z * 0.10)),
+                        0.55f, 0.55f, 0.22f, 0.38f, EnumParticleModel.Cube);
+                    capi.World.SpawnParticles(spray);
+
+                    double nextAt = soundCooldown.TryGetValue(b.Id, out var t) ? t : 0;
+                    double now = capi.World.ElapsedMilliseconds * 0.001;
+                    if (now >= nextAt)
+                    {
+                        if (soundCooldown.Count > 32) soundCooldown.Clear();
+                        soundCooldown[b.Id] = now + (braked ? 0.45 : icy ? 0.75 : 0.95);
+                        string snd = braked ? "game:sounds/block/snow" : icy ? "game:sounds/walk/ice" : "game:sounds/walk/snow";
+                        float vol = braked ? 0.58f : icy ? 0.36f : 0.28f;
+                        capi.World.PlaySoundAt(new AssetLocation(snd), runnerAt.X, runnerAt.Y, runnerAt.Z, null, true, 16, vol);
+                    }
                 }
             }
 
+            // Refresh nearby harnessed animal list for 3D worn-harness rendering (only SledWerks-harnessed animals)
+            var nearEnts = capi.World.GetEntitiesAround(myPos, 32f, 12f, e =>
+            {
+                if (e == null || !e.Alive || !e.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) return false;
+                string hi = e.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "");
+                return string.IsNullOrEmpty(hi) || string.Equals(hi, "sledwerks:sledharness", StringComparison.OrdinalIgnoreCase);
+            });
+            harnessRenderer?.SetTargets(nearEnts);
+
             breathTimer += dt;
-            if (breathTimer < 1.6) return;
+            if (breathTimer < 1.6 || nearEnts == null) return;
             breathTimer = 0;
-            var nearEnts = capi.World.GetEntitiesAround(myPos, 32f, 12f, e => e != null && e.Alive && e.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed));
-            if (nearEnts == null) return;
             for (int i = 0; i < nearEnts.Length; i++)
             {
                 var e = nearEnts[i];
