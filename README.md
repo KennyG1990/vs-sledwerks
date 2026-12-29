@@ -1,6 +1,6 @@
 # SledWerks
 
-Winter sleds and dog-sled teams for Vintage Story `1.22.7+`, built cleanly on **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`).
+Winter sleds and dog-sled teams for Vintage Story `1.22.8+`, built cleanly on **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`).
 
 When deep winter slows travel on foot to a crawl, build a light wooden sled on directional runners, hitch two to eight bred wolves (or mod-added sled dogs) two-by-two on a gangline, and glide across snowfields and frozen lakes faster than you can sprint.
 
@@ -25,9 +25,9 @@ When deep winter slows travel on foot to a crawl, build a light wooden sled on d
 
 ## Dependencies
 
-- **Vintage Story** `1.22.7+`
-- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.9+`)
-- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.8+`)
+- **Vintage Story** `1.22.8+`
+- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.10+`)
+- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.9+`)
 
 ## Build & Verify
 
