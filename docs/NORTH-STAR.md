@@ -2,7 +2,7 @@
 
 ## What We Are Building
 
-**SledWerks** (`modid: sledwerks`) is a standalone Vintage Story `1.22.7+` winter sled and dog-sled mod built cleanly on top of **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`). In deep winter, when walking through snow slows to a crawl, a player-built wooden sled pulled by a paired team of bred wolves (or mod-added sled dogs) glides smoothly across snowfields and frozen lakes faster than sprinting, hauling a musher and 400–500 kg of cargo — without duplicating physics, collision, or rope machinery and without requiring airship/ship mods.
+**SledWerks** (`modid: sledwerks`) is a standalone Vintage Story `1.22.8+` winter sled and dog-sled mod built cleanly on top of **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`). In deep winter, when walking through snow slows to a crawl, a player-built wooden sled pulled by a paired team of bred wolves (or mod-added sled dogs) glides smoothly across snowfields and frozen lakes faster than sprinting, hauling a musher and 400–500 kg of cargo — without duplicating physics, collision, or rope machinery and without requiring airship/ship mods.
 
 - **GitHub Repository:** [KennyG1990/vs-sledwerks](https://github.com/KennyG1990/vs-sledwerks)
 - **GitHub Project Board:** [Project 87 (`vs-sledwerks`)](https://github.com/users/KennyG1990/projects/87)
@@ -14,7 +14,7 @@
 3. **Believable Living Teams (2–8 Animals):** Bred wolves (generation 2+) and data-driven sled dogs (`config/sledanimals.json`) hitch two-by-two on a staggered central gangline without tangling. Animals draw real Hill-curve force, consume stamina and hunger, tire if overworked, and obey sharpest with an experienced oldest-generation lead pair (younger leads can veer briefly toward nearby wild game).
 4. **Purely Diegetic Craft — Zero Gameplay Commands:** Build any light sled out of blocks on parallel runners, ready/park from the rear handlebar, clip a gangline to the bridle and hitch animals by hand, stomp Shift on the iron claw brake to stop within 10 blocks, and stake a twin-fluke snow hook into snow or soft soil to hold the team while away.
 5. **Server-First Performance (< 1 ms/tick):** Full 8-animal team at speed costs `< 1 ms/tick` server time, sleeps cleanly when parked or snow-hooked, and syncs smoothly for other players.
-6. **100% Standalone & Interoperable:** Release ZIP depends solely on stock Vintage Story `1.22.7+`, `atlasphysics`, and `ropewerks` (zero `.cs` files, zero `vs-live` refs). Shared `atlasHarnessed` entity attributes ensure seamless compatibility alongside Horizons & Hulls and third-party animal mods.
+6. **100% Standalone & Interoperable:** Release ZIP depends solely on stock Vintage Story `1.22.8+`, `atlasphysics`, and `ropewerks` (zero `.cs` files, zero `vs-live` refs). Shared `atlasHarnessed` entity attributes ensure seamless compatibility alongside Horizons & Hulls and third-party animal mods.
 
 ## Architecture Split Across the Ecosystem
 

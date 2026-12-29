@@ -7,7 +7,7 @@
   "authors": ["Moshine"],
   "side": "Universal",
   "dependencies": {
-    "game": "1.22.7",
+    "game": "1.22.8",
     "atlasphysics": "0.3.0-rc.10",
     "ropewerks": "0.1.0-rc.9"
   }
