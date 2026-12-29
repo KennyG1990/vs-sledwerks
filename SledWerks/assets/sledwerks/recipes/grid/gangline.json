@@ -1,0 +1,34 @@
+{
+ "ingredientPattern": "KT_,TNT,L_T",
+ "width": 3,
+ "height": 3,
+ "ingredients": {
+  "K": {
+   "type": "item",
+   "tags": [ "tool-knife" ],
+   "isTool": true,
+   "toolDurabilityCost": 4
+  },
+  "T": {
+   "type": "item",
+   "code": "game:flaxtwine",
+   "quantity": 2
+  },
+  "N": {
+   "type": "item",
+   "code": "game:metalnailsandstrips-*",
+   "allowedVariants": [ "copper", "tinbronze", "bismuthbronze", "blackbronze", "iron", "meteoriciron", "steel", "brass" ],
+   "quantity": 2
+  },
+  "L": {
+   "type": "item",
+   "code": "game:leather-normal-*",
+   "quantity": 1
+  }
+ },
+ "output": {
+  "type": "item",
+  "code": "gangline",
+  "quantity": 1
+ }
+}

@@ -1,0 +1,50 @@
+[
+ {
+  "id": "wolf",
+  "codePrefixes": [
+   "wolf-"
+  ],
+  "excludeSubstrings": [
+   "pup",
+   "baby"
+  ],
+  "requireTamed": false,
+  "minGeneration": 2,
+  "massKg": 76,
+  "sustainedPullN": 120,
+  "burstPullN": 450,
+  "walkSpeed": 2.6,
+  "trotSpeed": 5.2,
+  "canterSpeed": 8.2,
+  "turnRadius": 2.4,
+  "minGapWidth": 1.2,
+  "hitchY": 0.65,
+  "staminaSec": 36.0,
+  "recoverySec": 16.0
+ },
+ {
+  "id": "dog",
+  "codePrefixes": [
+   "dog-",
+   "sleddog-",
+   "hound-"
+  ],
+  "excludeSubstrings": [
+   "pup",
+   "baby"
+  ],
+  "requireTamed": false,
+  "minGeneration": 0,
+  "massKg": 40,
+  "sustainedPullN": 80,
+  "burstPullN": 300,
+  "walkSpeed": 2.6,
+  "trotSpeed": 5.4,
+  "canterSpeed": 8.4,
+  "turnRadius": 2.0,
+  "minGapWidth": 1.0,
+  "hitchY": 0.55,
+  "staminaSec": 40.0,
+  "recoverySec": 15.0
+ }
+]

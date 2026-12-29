@@ -1,0 +1,47 @@
+{
+ "code": "gangline",
+ "class": "SledWerks.Gangline",
+ "maxstacksize": 4,
+ "shape": {
+  "base": "item/gangline"
+ },
+ "creativeinventory": {
+  "general": [ "*" ],
+  "items": [ "*" ]
+ },
+ "materialDensity": 700,
+ "guiTransform": {
+  "translation": { "x": 0, "y": 1, "z": 0 },
+  "rotation": { "x": -35, "y": 40, "z": 0 },
+  "origin": { "x": 0.5, "y": 0.2, "z": 0.5 },
+  "scale": 1.65
+ },
+ "fpHandTransform": {
+  "translation": { "x": 0.05, "y": -0.1, "z": 0.0 },
+  "rotation": { "x": 15, "y": 95, "z": -10 },
+  "origin": { "x": 0.5, "y": 0.2, "z": 0.5 },
+  "scale": 1.35
+ },
+ "tpHandTransform": {
+  "translation": { "x": -0.65, "y": -0.15, "z": -0.45 },
+  "rotation": { "x": 10, "y": 0, "z": -75 },
+  "origin": { "x": 0.5, "y": 0.2, "z": 0.5 },
+  "scale": 0.75
+ },
+ "groundTransform": {
+  "translation": { "x": 0, "y": 0, "z": 0 },
+  "rotation": { "x": 0, "y": 0, "z": 0 },
+  "origin": { "x": 0.5, "y": 0.0, "z": 0.5 },
+  "scale": 1.8
+ },
+ "attributes": {
+  "handbook": {
+   "extraSections": [
+    {
+     "title": "sledwerks:hb-gangline-use-title",
+     "text": "sledwerks:hb-gangline-use-text"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,107 @@
+"""Compile Atlas Core, RopeWerks, and SledWerks from main, and package clean standalone ZIPs into run/dist.
+Zero .cs source files and zero vs-live references enter the release archives."""
+import json, os, subprocess, sys, zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+MOD = REPO / "SledWerks"
+G = Path(os.environ["APPDATA"]) / "Vintagestory"
+ATLAS_WT = Path(os.environ.get("ATLAS_CORE", REPO.parent / "vs-atlas-core")) / "AtlasCore"
+ROPEWERKS = Path(os.environ.get("ROPEWERKS", REPO.parent / "vs-ropewerks")) / "RopeWerks"
+
+WORK = REPO / "run/build"
+OBJ = WORK / "obj"
+OUT = WORK / "out"
+DIST = REPO / "run/dist"
+
+GAME = [
+    G / "VintagestoryAPI.dll",
+    G / "Lib/protobuf-net.dll",
+    G / "Lib/cairo-sharp.dll",
+    G / "Mods/VSSurvivalMod.dll",
+]
+HARMONY = G / "Lib/0Harmony.dll"
+
+
+def ensure_icon():
+    icon = MOD / "modicon.png"
+    if not icon.exists():
+        raise FileNotFoundError(f"Missing brand icon: {icon}")
+
+
+def ver(root):
+    raw = json.loads((root / "modinfo.json").read_text("utf-8"))["version"]
+    parts = (raw.partition("-")[0].split(".") + ["0", "0", "0", "0"])[:4]
+    return ".".join(parts), raw
+
+
+def compile_mod(name, src, refs, root):
+    d = OBJ / name
+    d.mkdir(parents=True, exist_ok=True)
+    asm_v, info_v = ver(root)
+    (d / f"{name}.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>{name}</AssemblyName>
+    <AssemblyVersion>{asm_v}</AssemblyVersion>
+    <FileVersion>{asm_v}</FileVersion>
+    <InformationalVersion>{info_v}</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="{src}\\**\\*.cs" />
+    {"".join(f'<Reference Include="{r}" Private="false" />' for r in refs)}
+  </ItemGroup>
+</Project>""", "utf-8")
+    r = subprocess.run(
+        ["dotnet", "build", str(d), "-c", "Release", "-o", str(OUT / name), "--nologo", "-v", "q", "-p:UseSharedCompilation=false", "-nodeReuse:false"],
+        capture_output=True, text=True
+    )
+    if r.returncode != 0:
+        print(f"BUILD FAILED: {name}\n{r.stdout}\n{r.stderr}", file=sys.stderr)
+        sys.exit(1)
+    return OUT / name / f"{name}.dll"
+
+
+def pack(dest_zip, root, dll, license_path):
+    with zipfile.ZipFile(dest_zip, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(dll, dll.name)
+        z.write(root / "modinfo.json", "modinfo.json")
+        if (root / "modicon.png").exists():
+            z.write(root / "modicon.png", "modicon.png")
+        if license_path.exists():
+            z.write(license_path, "LICENSE.txt")
+        assets = root / "assets"
+        if assets.exists():
+            for f in assets.rglob("*"):
+                if f.is_file():
+                    z.write(f, f.relative_to(root).as_posix())
+
+
+ensure_icon()
+DIST.mkdir(parents=True, exist_ok=True)
+
+atlas_dll = compile_mod(
+    "AtlasCore",
+    ATLAS_WT / "src",
+    GAME[:2] + [GAME[3], G / "VintagestoryLib.dll", G / "Mods/VSEssentials.dll", HARMONY]
+    + [G / f"Lib/{n}.dll" for n in ("Newtonsoft.Json", "OpenTK.Mathematics", "OpenTK.Graphics")],
+    ATLAS_WT,
+)
+
+ropes_dll = compile_mod("RopeWerks", ROPEWERKS / "src", GAME + [atlas_dll], ROPEWERKS)
+sled_dll = compile_mod("SledWerks", MOD / "src", GAME + [atlas_dll, ropes_dll], MOD)
+
+ver_str = json.loads((MOD / "modinfo.json").read_text("utf-8"))["version"]
+pack(DIST / "atlasphysics.zip", ATLAS_WT, atlas_dll, ATLAS_WT.parent / "LICENSE")
+pack(DIST / "ropewerks.zip", ROPEWERKS, ropes_dll, ROPEWERKS.parent / "LICENSE")
+pack(DIST / "sledwerks.zip", MOD, sled_dll, REPO / "LICENSE")
+pack(DIST / f"SledWerks_{ver_str}.zip", MOD, sled_dll, REPO / "LICENSE")
+
+print("BUILT:", DIST / "atlasphysics.zip", DIST / "ropewerks.zip", DIST / "sledwerks.zip", DIST / f"SledWerks_{ver_str}.zip")

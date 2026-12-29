@@ -1,0 +1,124 @@
+{
+ "code": "sledrunner",
+ "class": "SledWerks.SledRunner",
+ "sidesolid": {
+  "all": false
+ },
+ "sideopaque": {
+  "all": false
+ },
+ "sideao": {
+  "all": false
+ },
+ "rainPermeable": true,
+ "lightAbsorption": 0,
+ "replaceable": 900,
+ "resistance": 2.0,
+ "maxstacksize": 16,
+ "blockmaterial": "Wood",
+ "sounds": {
+  "place": "game:block/planks",
+  "hit": "game:block/planks",
+  "walk": "game:walk/wood",
+  "break": "game:block/planks"
+ },
+ "variantgroups": [
+  {
+   "code": "shoe",
+   "states": [
+    "wood",
+    "bone",
+    "iron"
+   ]
+  },
+  {
+   "code": "side",
+   "states": [
+    "north",
+    "east",
+    "south",
+    "west"
+   ]
+  }
+ ],
+ "texturesByType": {
+  "*-wood-*": {
+   "wood": { "base": "game:block/wood/planks/oak1" },
+   "shoe": { "base": "game:block/wood/planks/oak1" },
+   "metal": { "base": "game:block/metal/plate/iron" }
+  },
+  "*-bone-*": {
+   "wood": { "base": "game:block/wood/planks/oak1" },
+   "shoe": { "base": "game:block/creature/bone" },
+   "metal": { "base": "game:block/metal/plate/iron" }
+  },
+  "*-iron-*": {
+   "wood": { "base": "game:block/wood/planks/oak1" },
+   "shoe": { "base": "game:block/metal/plate/iron" },
+   "metal": { "base": "game:block/metal/plate/iron" }
+  }
+ },
+ "shapeByType": {
+  "*-north": { "base": "block/sledrunner", "rotateY": 0 },
+  "*-east": { "base": "block/sledrunner", "rotateY": 270 },
+  "*-south": { "base": "block/sledrunner", "rotateY": 180 },
+  "*-west": { "base": "block/sledrunner", "rotateY": 90 }
+ },
+ "attributesByType": {
+  "*-wood-*": {
+   "atlasMass": 16,
+   "atlasRunner": "wood",
+   "handbook": {
+    "extraSections": [
+     {
+      "title": "sledwerks:hb-sledrunner-use-title",
+      "text": "sledwerks:hb-sledrunner-use-text"
+     }
+    ]
+   }
+  },
+  "*-bone-*": {
+   "atlasMass": 20,
+   "atlasRunner": "bone",
+   "handbook": {
+    "extraSections": [
+     {
+      "title": "sledwerks:hb-sledrunner-use-title",
+      "text": "sledwerks:hb-sledrunner-use-text"
+     }
+    ]
+   }
+  },
+  "*-iron-*": {
+   "atlasMass": 28,
+   "atlasRunner": "iron",
+   "handbook": {
+    "extraSections": [
+     {
+      "title": "sledwerks:hb-sledrunner-use-title",
+      "text": "sledwerks:hb-sledrunner-use-text"
+     }
+    ]
+   }
+  }
+ },
+ "creativeinventory": {
+  "general": [
+   "*-north"
+  ],
+  "mechanics": [
+   "*-north"
+  ]
+ },
+ "collisionSelectionBoxByType": {
+  "*-north": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 0 },
+  "*-east": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 270 },
+  "*-south": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 180 },
+  "*-west": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 0.65, "z2": 1.0, "rotateY": 90 }
+ },
+ "guiTransform": {
+  "rotation": { "x": -22.6, "y": -135.3, "z": 0 },
+  "scale": 1.05,
+  "origin": { "x": 0.5, "y": 0.4, "z": 0.5 }
+ }
+}

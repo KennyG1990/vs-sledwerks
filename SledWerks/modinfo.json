@@ -1,0 +1,14 @@
+{
+  "type": "code",
+  "modid": "sledwerks",
+  "name": "SledWerks",
+  "version": "0.1.0-alpha.1",
+  "description": "Winter sleds and dog-sled teams for Vintage Story: directional wood, bone, and iron runners, rear musher handlebars with iron claw brakes, paired 2–8 wolf/dog ganglines, snow hooks, and sled harnesses. Built cleanly on Atlas Core and RopeWerks.",
+  "authors": ["Moshine"],
+  "side": "Universal",
+  "dependencies": {
+    "game": "1.22.7",
+    "atlasphysics": "0.3.0-rc.9",
+    "ropewerks": "0.1.0-rc.8"
+  }
+}

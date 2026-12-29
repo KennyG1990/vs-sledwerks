@@ -1,0 +1,47 @@
+{
+ "code": "snowhook",
+ "class": "SledWerks.SnowHook",
+ "maxstacksize": 4,
+ "shape": {
+  "base": "item/snowhook"
+ },
+ "creativeinventory": {
+  "general": [ "*" ],
+  "items": [ "*" ]
+ },
+ "materialDensity": 2400,
+ "guiTransform": {
+  "translation": { "x": 0, "y": 1, "z": 0 },
+  "rotation": { "x": -30, "y": 45, "z": 0 },
+  "origin": { "x": 0.5, "y": 0.25, "z": 0.5 },
+  "scale": 1.65
+ },
+ "fpHandTransform": {
+  "translation": { "x": 0.05, "y": -0.1, "z": 0.0 },
+  "rotation": { "x": 15, "y": 95, "z": -10 },
+  "origin": { "x": 0.5, "y": 0.2, "z": 0.5 },
+  "scale": 1.35
+ },
+ "tpHandTransform": {
+  "translation": { "x": -0.65, "y": -0.15, "z": -0.45 },
+  "rotation": { "x": 10, "y": 0, "z": -75 },
+  "origin": { "x": 0.5, "y": 0.2, "z": 0.5 },
+  "scale": 0.75
+ },
+ "groundTransform": {
+  "translation": { "x": 0, "y": 0, "z": 0 },
+  "rotation": { "x": 0, "y": 0, "z": 0 },
+  "origin": { "x": 0.5, "y": 0.0, "z": 0.5 },
+  "scale": 1.8
+ },
+ "attributes": {
+  "handbook": {
+   "extraSections": [
+    {
+     "title": "sledwerks:hb-snowhook-use-title",
+     "text": "sledwerks:hb-snowhook-use-text"
+    }
+   ]
+  }
+ }
+}

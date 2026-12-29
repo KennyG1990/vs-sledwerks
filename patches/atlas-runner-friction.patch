@@ -1,0 +1,189 @@
+diff --git a/AtlasCore/src/Physics/GroundContacts.cs b/AtlasCore/src/Physics/GroundContacts.cs
+index 123502a..65f513b 100644
+--- a/AtlasCore/src/Physics/GroundContacts.cs
++++ b/AtlasCore/src/Physics/GroundContacts.cs
+@@ -19,16 +19,28 @@ namespace AtlasCore.Physics
+         /// <summary>A tree digs its twigs into the ground, and stays on a slope where a smooth hull would slide.</summary>
+         const double Twigs = 0.65;
+         internal static System.Action<string> Trace;
+-        struct Contact { public V3 R, Ro, N; public double Depth, Push, Kn, Kt; public V3 Rub; public SubGridBody On; public byte RollAxis; public double SurfaceMu; }
++        struct Contact { public V3 R, Ro, N; public double Depth, Push, Kn, Kt; public V3 Rub; public SubGridBody On; public byte RollAxis; public byte SurfaceKind; public double SurfaceMu; }
+ 
+-        /// <summary>Friction scale for terrain underfoot: smooth stone paths/roads, snow, and ice slide and roll easier than bare soil or stone.</summary>
+-        static double SurfaceFrictionScale(Block b)
++        const byte SurfGround = 0, SurfRoad = 1, SurfSnow = 2, SurfIce = 3;
++
++        /// <summary>Friction scale and terrain class for underfoot contacts: detects ice, snow (including thin snow layers above soil), and paved roads.</summary>
++        static void ClassifySurface(Block b, IBlockAccessor ba, BlockPos probe, int wx, int y, int wz, out double mu, out byte kind)
+         {
+-            if (b == null || b.Id == 0) return 1.0;
+-            if (b.BlockMaterial == EnumBlockMaterial.Ice) return 0.20;
+-            if (b.BlockMaterial == EnumBlockMaterial.Snow) return 0.65;
+-            if (b.WalkSpeedMultiplier > 1.05f) return 0.55;
+-            return 1.0;
++            if (b == null || b.Id == 0) { mu = 1.0; kind = SurfGround; return; }
++            if (b.BlockMaterial == EnumBlockMaterial.Ice) { mu = 0.20; kind = SurfIce; return; }
++            if (b.BlockMaterial == EnumBlockMaterial.Snow || b.snowLevel > 0.05f) { mu = 0.65; kind = SurfSnow; return; }
++            if (y + 1 < ba.MapSizeY)
++            {
++                probe.Set(wx, y + 1, wz);
++                var above = ba.GetBlock(probe, BlockLayersAccess.MostSolid);
++                probe.Set(wx, y, wz);
++                if (above != null && (above.BlockMaterial == EnumBlockMaterial.Snow || above.snowLevel > 0.05f))
++                {
++                    mu = 0.65; kind = SurfSnow; return;
++                }
++            }
++            if (b.WalkSpeedMultiplier > 1.05f) { mu = 0.55; kind = SurfRoad; return; }
++            mu = 1.0; kind = SurfGround;
+         }
+ 
+         /// <summary>A body as the sums need it: how it moves, and how it gives way when it is pushed.</summary>
+@@ -88,7 +100,7 @@ namespace AtlasCore.Physics
+                     double qx = p.X - System.Math.Sign(r.X) * .1, qz = p.Z - System.Math.Sign(r.Z) * .1;
+                     if (ground)
+                     {
+-                        double top = double.NegativeInfinity, topMu = 1.0; int y0 = (int)System.Math.Floor(p.Y - .02), wx = (int)System.Math.Floor(qx), wz = (int)System.Math.Floor(qz);
++                        double top = double.NegativeInfinity, topMu = 1.0; byte topKind = SurfGround; int y0 = (int)System.Math.Floor(p.Y - .02), wx = (int)System.Math.Floor(qx), wz = (int)System.Math.Floor(qz);
+                         for (int y = y0; y <= y0 + 1; y++)
+                         {
+                             if (!land.Solid(wx, y, wz)) break;
+@@ -100,11 +112,11 @@ namespace AtlasCore.Physics
+                                     if (x != null && qx - bp.X >= x.X1 && qx - bp.X <= x.X2 && qz - bp.Z >= x.Z1 && qz - bp.Z <= x.Z2 && (y == y0 ? y + x.Y1 <= p.Y + .02 : x.Y1 < .01 && top > y - .01))
+                                     {
+                                         double cand = y + x.Y2;
+-                                        if (cand > top) { top = cand; topMu = SurfaceFrictionScale(b); }
++                                        if (cand > top) { top = cand; ClassifySurface(b, ba, bp, wx, y, wz, out topMu, out topKind); }
+                                     }
+                             if (top == was) break;
+                         }
+-                        if (top - p.Y > -.02 && top - p.Y < 1.35) (hits ??= new()).Add(new Contact { R = r, N = new V3(0, 1, 0), Depth = top - p.Y, RollAxis = fRoll, SurfaceMu = topMu });
++                        if (top - p.Y > -.02 && top - p.Y < 1.35) (hits ??= new()).Add(new Contact { R = r, N = new V3(0, 1, 0), Depth = top - p.Y, RollAxis = fRoll, SurfaceKind = topKind, SurfaceMu = topMu });
+                     }
+                     if (by == null) continue;
+                     foreach (var o in by)
+@@ -163,7 +175,11 @@ namespace AtlasCore.Physics
+                         if (b != null && b.Id != 0 && !b.IsLiquid() && !(brushes && b.BlockMaterial == EnumBlockMaterial.Leaves) && b.GetCollisionBoxes(ba, bp) is { } boxes)
+                         {
+                             if (WayOut(boxes, q.X - bx, q.Y - by1, q.Z - bz, new Around(land, ba, bp, brushes, bx, by1, bz, q), over, out var n, out double d))
+-                                (hits ??= new()).Add(new Contact { R = r, N = n, Depth = d + v.Dot(n) * dt, SurfaceMu = n.Y > .5 ? SurfaceFrictionScale(b) : 1.0 });
++                            {
++                                double rimMu = 1.0; byte rimKind = SurfGround;
++                                if (n.Y > .5) ClassifySurface(b, ba, bp, bx, by1, bz, out rimMu, out rimKind);
++                                (hits ??= new()).Add(new Contact { R = r, N = n, Depth = d + v.Dot(n) * dt, SurfaceKind = rimKind, SurfaceMu = rimMu });
++                            }
+                         }
+                     }
+                     if (by == null) continue;
+@@ -234,7 +250,8 @@ namespace AtlasCore.Physics
+                     double surfMu = h.SurfaceMu > 0 ? h.SurfaceMu : 1.0;
+                     if (hasRoll && h.RollAxis != 0 && body.Grip <= 0)
+                     {
+-                        var rawAxis = h.RollAxis == 1 ? rollX : rollZ;
++                        bool isRunner = h.RollAxis >= 4 && h.RollAxis <= 9;
++                        var rawAxis = (isRunner ? ((h.RollAxis & 1) == 0) : h.RollAxis == 1) ? rollX : rollZ;
+                         var dir = rawAxis - h.N * rawAxis.Dot(h.N);
+                         double dLen = dir.Length;
+                         if (dLen > 0.1)
+@@ -242,10 +259,39 @@ namespace AtlasCore.Physics
+                             dir *= 1.0 / dLen;
+                             double along = rub.Dot(dir);
+                             var lat = rub - dir * along;
+-                            double effRoll = braked ? (surfMu < 0.3 ? BrakeFriction * 0.5 : BrakeFriction) : RollFriction * surfMu;
+-                            double maxAlong = effRoll * h.Push;
++                            double effAlong, effLat;
++                            if (isRunner)
++                            {
++                                int grade = (h.RollAxis - 4) >> 1; // 0=wood, 1=bone, 2=iron
++                                if (braked)
++                                {
++                                    effAlong = h.SurfaceKind == SurfIce ? 0.35 : 0.78;
++                                    effLat = h.SurfaceKind == SurfIce ? 0.28 : 0.90;
++                                }
++                                else if (h.SurfaceKind == SurfIce)
++                                {
++                                    effAlong = grade == 2 ? 0.018 : grade == 1 ? 0.024 : 0.032;
++                                    effLat = 0.14;
++                                }
++                                else if (h.SurfaceKind == SurfSnow)
++                                {
++                                    effAlong = grade == 2 ? 0.038 : grade == 1 ? 0.050 : 0.068;
++                                    effLat = 0.82;
++                                }
++                                else
++                                {
++                                    effAlong = grade == 2 ? 0.58 : grade == 1 ? 0.62 : 0.68;
++                                    effLat = 0.85;
++                                }
++                            }
++                            else
++                            {
++                                effAlong = braked ? (surfMu < 0.3 ? BrakeFriction * 0.5 : BrakeFriction) : RollFriction * surfMu;
++                                effLat = LateralTireGrip * (surfMu < 0.3 ? 0.5 : 1.0);
++                            }
++                            double maxAlong = effAlong * h.Push;
+                             if (System.Math.Abs(along) > maxAlong) along = maxAlong <= 0 ? 0 : System.Math.Sign(along) * maxAlong;
+-                            double latLen = lat.Length, maxLat = LateralTireGrip * (surfMu < 0.3 ? 0.5 : 1.0) * h.Push;
++                            double latLen = lat.Length, maxLat = effLat * h.Push;
+                             if (latLen > maxLat) lat = maxLat <= 0 ? default : lat * (maxLat / latLen);
+                             rub = dir * along + lat;
+                         }
+diff --git a/AtlasCore/src/Physics/HullMap.cs b/AtlasCore/src/Physics/HullMap.cs
+index 9456a8a..c6a2075 100644
+--- a/AtlasCore/src/Physics/HullMap.cs
++++ b/AtlasCore/src/Physics/HullMap.cs
+@@ -476,9 +476,9 @@ namespace AtlasCore.Physics
+                         if (cornerRoll != null)
+                         {
+                             byte prev = cornerRoll[fi0];
+-                            if (c.RollAxis == 0) cornerRoll[fi0] = 3;
++                            if (c.RollAxis == 0) cornerRoll[fi0] = 255;
+                             else if (prev == 0) cornerRoll[fi0] = c.RollAxis;
+-                            else if (prev != c.RollAxis) cornerRoll[fi0] = 3;
++                            else if (prev != c.RollAxis) cornerRoll[fi0] = 255;
+                         }
+                     }
+                     if (!hard[i - 1]) Mark(corner, corners, i + a * up1 + b * nx);
+@@ -499,7 +499,7 @@ namespace AtlasCore.Physics
+                 {
+                     var fp = map.Feet[k];
+                     byte r = cornerRoll[I(fp.X - x0, fp.Y - y0, fp.Z - z0)];
+-                    fr[k] = r <= 2 ? r : (byte)0;
++                    fr[k] = r < 255 ? r : (byte)0;
+                 }
+                 map.FootRoll = fr;
+             }
+diff --git a/AtlasCore/src/Physics/SubGridBody.cs b/AtlasCore/src/Physics/SubGridBody.cs
+index c55c8d8..bfef0bf 100644
+--- a/AtlasCore/src/Physics/SubGridBody.cs
++++ b/AtlasCore/src/Physics/SubGridBody.cs
+@@ -381,16 +381,25 @@ namespace AtlasCore.Physics
+             cell.Grip = at?["atlasGrip"].AsDouble(0) ?? 0;
+             cell.CrushDepth = Matter.CrushDepth(b);
+             cell.RollAxis = 0;
+-            if (at?["atlasRoll"].AsBool(false) == true)
++            string runner = at?["atlasRunner"].AsString(null);
++            if (at?["atlasRoll"].AsBool(false) == true || !string.IsNullOrEmpty(runner))
+             {
+                 string ax = at["atlasRollAxis"].AsString(null);
+-                if (string.Equals(ax, "x", StringComparison.OrdinalIgnoreCase)) cell.RollAxis = 1;
+-                else if (string.Equals(ax, "z", StringComparison.OrdinalIgnoreCase)) cell.RollAxis = 2;
++                byte axis;
++                if (string.Equals(ax, "x", StringComparison.OrdinalIgnoreCase)) axis = 1;
++                else if (string.Equals(ax, "z", StringComparison.OrdinalIgnoreCase)) axis = 2;
+                 else
+                 {
+                     string side = b.Variant != null && b.Variant.TryGetValue("side", out var sv) ? sv : b.Code?.Path ?? "";
+-                    cell.RollAxis = (side.EndsWith("east", StringComparison.OrdinalIgnoreCase) || side.EndsWith("west", StringComparison.OrdinalIgnoreCase)) ? (byte)1 : (byte)2;
++                    axis = (side.EndsWith("east", StringComparison.OrdinalIgnoreCase) || side.EndsWith("west", StringComparison.OrdinalIgnoreCase)) ? (byte)1 : (byte)2;
+                 }
++                if (!string.IsNullOrEmpty(runner))
++                {
++                    int grade = string.Equals(runner, "iron", StringComparison.OrdinalIgnoreCase) ? 2
++                        : string.Equals(runner, "bone", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
++                    cell.RollAxis = (byte)(4 + grade * 2 + (axis == 1 ? 0 : 1));
++                }
++                else cell.RollAxis = axis;
+             }
+             if (cell.Leafy = b.BlockMaterial == EnumBlockMaterial.Leaves) (cell.Boxes, cell.Wet, cell.Fill) = (System.Array.Empty<Cuboidf>(), .03, whole ? 1 : .15);
+             return idChanged;

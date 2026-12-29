@@ -1,0 +1,48 @@
+{
+ "code": "sledharness",
+ "class": "SledWerks.SledHarness",
+ "maxstacksize": 8,
+ "shape": {
+  "base": "item/sledharness"
+ },
+ "attributes": {
+  "atlasMass": 4,
+  "handbook": {
+   "extraSections": [
+    {
+     "title": "sledwerks:hb-sledharness-use-title",
+     "text": "sledwerks:hb-sledharness-use-text"
+    }
+   ]
+  }
+ },
+ "creativeinventory": {
+  "general": [
+   "*"
+  ],
+  "mechanics": [
+   "*"
+  ]
+ },
+ "guiTransform": {
+  "rotation": {
+   "x": -22.6,
+   "y": 30,
+   "z": 0
+  },
+  "scale": 1.15,
+  "origin": {
+   "x": 0.5,
+   "y": 0.5,
+   "z": 0.5
+  }
+ },
+ "groundTransform": {
+  "scale": 2.0,
+  "origin": {
+   "x": 0.5,
+   "y": 0.3,
+   "z": 0.5
+  }
+ }
+}
