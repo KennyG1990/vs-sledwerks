@@ -13,6 +13,7 @@ using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Config;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
+using Vintagestory.GameContent;
 
 namespace SledRobot
 {
@@ -278,6 +279,7 @@ namespace SledRobot
             "runner" => TestRunnerPhysics(),
             "mvp" => TestMvp(),
             "small" => TestSmall(),
+            "bags" => TestBags(),
             "team" => TestFullTeam(),
             "restart_a" => TestRestartBefore(),
             "restart_b" => TestRestartAfter(),
@@ -290,6 +292,63 @@ namespace SledRobot
         // ============================================================
         // P01: Atlas Core Layer-0 Directional Runner Friction
         // ============================================================
+        /// <summary>Bags on the small sled: what they weigh, when they come off, and what a rope over them does.</summary>
+        IEnumerable<double> TestBags()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int ox = sp.X + 8, oz = sp.Z + 16; var ba = sapi.World.BlockAccessor;
+            foreach (var w in EnsureChunks(ox - 10, ox + 90, 10, oz - 10, oz + 70)) yield return w;
+            int ty = Math.Max(4, ba.GetTerrainMapheightAt(new BlockPos(ox, 0, oz, 0))); BuildPad(ox - 8, ox + 80, ty, oz - 8, oz + 64, "game:snowblock"); yield return .15;
+            int Id(string code) => sapi.World.GetBlock(new AssetLocation(code))?.Id ?? throw new Exception("no block " + code);
+            // stern at 0, bed at 1, bow at 2, all pointing east. South of them is z+1.
+            ISubGridBody Build(int z, bool south, bool north, bool back)
+            {
+                ba.SetBlock(Id("sledwerks:sledhandlebar-low-east"), new BlockPos(ox, ty + 1, z, 0)); ba.SetBlock(Id("sledwerks:sledbed-iron-bed-east"), new BlockPos(ox + 1, ty + 1, z, 0)); ba.SetBlock(Id("sledwerks:sledbed-iron-bow-east"), new BlockPos(ox + 2, ty + 1, z, 0));
+                if (south) ba.SetBlock(Id("sledwerks:sledbag-side-on-north"), new BlockPos(ox + 1, ty + 1, z + 1, 0)); if (north) ba.SetBlock(Id("sledwerks:sledbag-side-on-south"), new BlockPos(ox + 1, ty + 1, z - 1, 0)); if (back) ba.SetBlock(Id("sledwerks:sledbag-back-on-east"), new BlockPos(ox + 1, ty + 2, z, 0));
+                return sleds.LaunchSled(null, new BlockPos(ox, ty + 1, z, 0), out var made) ? made : null;
+            }
+            // cells count from the lowest corner of the build
+            BlockPos Cell(ISubGridBody b, string start) => b.GetBlockPositions().FirstOrDefault(c => b.GetBlockCode(c.X, c.Y, c.Z).StartsWith(start));
+            void Fill(ISubGridBody b, string start, int stacks, int each) { var c = Cell(b, start); var box = ba.GetBlockEntity(atlas.LivePos(b.Id, c.X, c.Y, c.Z)) as BlockEntityContainer; for (int i = 0; i < stacks; i++) { box.Inventory[i].Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:ingot-iron")), each); box.Inventory[i].MarkDirty(); } box.MarkDirty(true); }
+            (double Kg, double Pull, double Holds, int Straps) On(ISubGridBody b) => sleds.BagsOf(b.Id).Select(x => (x.Kg, x.Pull, x.Holds, x.Straps)).FirstOrDefault();
+            // from rail to rail over the big bag, as it runs when a player ties it
+            IRope Strap(ISubGridBody b, string kind, double tons)
+            {
+                var c = Cell(b, "sledwerks:sledbag-back"); RopeEnd On(double up, double z, BlockPos cell) { var e = RopeEnd.ToBody(b.Id, new Vec3d(c.X + .5, c.Y + up, c.Z + z), cell); e.KnotFactor = .65; return e; }
+                var r = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-" + kind, Texture = "ropewerks:rope/" + kind, Thickness = .07, KgPerBlock = .3, Breaks = tons * 9810, Stretch = .08, Grip = RopeGrip.Rope }, On(-.62, .02, c.DownCopy()), On(-.62, .98, c.DownCopy()), 6, 10);
+                foreach (double z in new[] { .16, .84 }) atlas.AddRopeGuide(r.Id, new RopeGuide { At = On(.32, z, c), Friction = .25 }); atlas.SetRopeLength(r.Id, 2.6, 10); return r;
+            }
+
+            var one = Build(oz, true, false, false); var bare = Build(oz + 8, false, false, false); yield return 1; Check("a side bag goes along with the sled", one != null && one.BlockCount == 4 && On(one).Kg > 0, $"{one?.BlockCount} blocks, the bag {On(one).Kg:0.0} kg"); if (one == null) yield break;
+            double kg0 = one.Mass; var mid0 = one.WeightAt.Clone(); Fill(one, "sledwerks:sledbag-side", 2, 16); yield return 2; double kg1 = one.Mass; double bedZ = Cell(one, "sledwerks:sledbed").Z + .5;
+            Check("what lies in it counts with its real weight, on its side", kg1 - kg0 > 20 && one.WeightAt.Z - bedZ > .2 && Math.Abs(On(one).Kg - 2 - (kg1 - kg0)) < 1, $"{kg0:0} kg, with 32 iron ingots {kg1:0} kg, the middle of the weight {one.WeightAt.Z - bedZ:0.00} to the side (was {mid0.Z - bedZ:0.00}), the bag {On(one).Kg:0} kg");
+
+            // what a turn does to it: a push to the side the load is on
+            var even = Build(oz + 16, true, true, false); yield return .5; Fill(even, "sledwerks:sledbag-side-on-north", 1, 16); Fill(even, "sledwerks:sledbag-side-on-south", 1, 16); yield return 2; double Lean(ISubGridBody b) { var a = b.LocalToWorld(new Vec3d()); var e = b.LocalToWorld(new Vec3d(0, 0, 1)); return Math.Asin(Math.Clamp(e.Y - a.Y, -1, 1)) * GameMath.RAD2DEG; }
+            double most1 = 0, most2 = 0, rest1 = Lean(one), rest2 = Lean(even); foreach (var b in new[] { one, even }) sleds.CommandTeam(b.Id, pace: 0, braked: false);
+            for (int k = 0; k < 40; k++) { if (k < 24) foreach (var b in new[] { one, even }) b.AddImpulse(new Vec3d(0, 0, b.Mass * 4 * .05), b.LocalToWorld(b.WeightAt)); yield return .05; most1 = Math.Max(most1, Math.Abs(Lean(one))); most2 = Math.Max(most2, Math.Abs(Lean(even))); }
+            Check("loaded on one side it tips sooner in a turn, evenly loaded it stays flat", Math.Abs(rest1) < 2 && most1 > most2 + 4, $"standing it leans {rest1:0.0} and {rest2:0.0} degrees, pushed to that side with 4 m/s2 {most1:0.0} and {most2:0.0}, afterwards {Lean(one):0.0} and {Lean(even):0.0}"); foreach (var b in new[] { one, even }) sleds.CommandTeam(b.Id, pace: 0, braked: true); yield return 1;
+
+            // Up to speed the way a team does it, over three seconds. From nothing to full speed at once is a crash.
+            IEnumerable<double> Run(double to, params ISubGridBody[] who) { foreach (var b in who) { sleds.CommandTeam(b.Id, pace: 0, braked: false); b.Wake(); } for (int k = 1; k <= 60; k++) { foreach (var b in who) b.LinearVelocity = new Vec3d(to * k / 60, b.LinearVelocity.Y, 0); yield return .05; } }
+
+            // a hard stop from a run: light stays, heavy comes off, heavy under a rope stays
+            bool Has(ISubGridBody b) => Cell(b, "sledwerks:sledbag") != null;
+            var light = Build(oz + 24, false, false, true); var heavy = Build(oz + 32, false, false, true); var tied = Build(oz + 40, false, false, true); yield return .5; Fill(light, "sledwerks:sledbag-back", 1, 2); Fill(heavy, "sledwerks:sledbag-back", 4, 16); Fill(tied, "sledwerks:sledbag-back", 4, 16); var strap = Strap(tied, "flax", 4); yield return 1; var lay = tied.LocalToWorld(new Vec3d()); yield return 3;
+            Check("a rope over the bag is a strap, and does not move the sled", On(tied).Straps == 1 && On(heavy).Straps == 0 && tied.LocalToWorld(new Vec3d()).DistanceTo(lay) < .05 && Math.Abs(Lean(tied)) < 1, $"{On(tied).Straps} over the bag of {On(tied).Kg:0} kg, it holds {On(tied).Holds:0} N by itself; in 3 s the sled moved {tied.LocalToWorld(new Vec3d()).DistanceTo(lay):0.00} and leans {Lean(tied):0.0} degrees"); double pull = 0;
+            foreach (var w in Run(8, light, heavy, tied)) yield return w; bool before = Has(light) && Has(heavy) && Has(tied); foreach (var b in new[] { light, heavy, tied }) sleds.CommandTeam(b.Id, pace: 0, braked: true); for (int k = 0; k < 40; k++) { yield return .05; pull = Math.Max(pull, On(tied).Pull); }
+            BlockPos lies = null; ba.WalkBlocks(new BlockPos(ox - 5, ty, oz + 28, 0), new BlockPos(ox + 40, ty + 4, oz + 37, 0), (b, x, y, z) => { if (b.Code?.Path.StartsWith("sledbag-back-lying") == true) lies = new BlockPos(x, y, z, 0); });
+            int inIt = lies != null && ba.GetBlockEntity(lies) is BlockEntityContainer bx ? bx.Inventory.Sum(q => q.StackSize) : -1;
+            Check("in a hard stop the heavy bag comes off, the light one and the strapped one stay", before && Has(light) && !Has(heavy) && Has(tied), $"up to speed all three on {before}; then light {Has(light)}, heavy {Has(heavy)}, heavy under a rope {Has(tied)}; {pull:0} N pulled at it");
+            Check("and nothing of what was in it is lost", inIt == 64, $"{inIt} of 64 ingots in the bag at {lies}");
+
+            // into a wall: more than a knotted reed rope bears
+            var reed = Build(oz + 48, false, false, true); yield return .5; Fill(reed, "sledwerks:sledbag-back", 4, 16); Strap(reed, "reed", .5); yield return 1.5; int had = On(reed).Straps; for (int y = 1; y < 4; y++) for (int z = 46; z < 52; z++) ba.SetBlock(Id("game:rock-granite"), new BlockPos(ox + 30, ty + y, oz + z, 0));
+            foreach (var w in Run(12, reed)) yield return w; had = Has(reed) ? On(reed).Straps : 0; double hit = 0; for (int k = 0; k < 50; k++) { yield return .05; hit = Math.Max(hit, On(reed).Pull); } Check("a crash breaks a reed rope", had == 1 && (Has(reed) ? On(reed).Straps == 0 : true), $"{had} before, {(Has(reed) ? On(reed).Straps : 0)} after, the bag is {(Has(reed) ? "still on" : "off")}, {hit:0} N pulled at it, the sled stands {reed.Position.X - ox:0.0} from the start");
+
+            var big = Build(oz + 56, false, false, true); yield return .5; Fill(big, "sledwerks:sledbag-back", 3, 16); yield return 1.5; Check("the back bag lies on the bed and counts too", big.BlockCount == 4 && On(big).Kg > 100, $"{big.BlockCount} blocks, {On(big).Kg:0} kg, the whole sled {big.Mass:0} kg");
+        }
+
         /// <summary>The small sled: it stays where it was left, and rope from RopeWerks hitches a team to it.</summary>
         IEnumerable<double> TestSmall()
         {

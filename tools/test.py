@@ -234,9 +234,9 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "mvp", "team", "restart", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop", "all"])
     args = p.parse_args()
-    modes = ["runner", "small", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    modes = ["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
 
     robot_zip = build_all()
     total_pass, total_fail = 0, 0
