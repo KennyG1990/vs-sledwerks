@@ -22,7 +22,7 @@ namespace SledWerks
         public static bool Knows(Entity e) => e?.WatchedAttributes is { } w && (w.GetInt(AttrMeals) > 0 || w.GetBool(AttrTrusts));
         /// <summary>Was raised by hand, to the last meal.</summary>
         public static bool Trusts(Entity e) => e?.WatchedAttributes?.GetBool(AttrTrusts) == true;
-        static bool LeavesPeopleAlone(Entity e) => Knows(e) || e?.WatchedAttributes?.GetBool(SledTeamSystem.AttrHarnessed) == true;
+        static bool LeavesPeopleAlone(Entity e) => Knows(e) || SledTeamSystem.InSledHarness(e);
 
         public override void Start(ICoreAPI api)
         {
@@ -54,7 +54,7 @@ namespace SledWerks
         /// <summary>In harness it stands and waits for its place in the team. It looks about, comes along on a rope, gets out of water and bites back, but it neither strolls off nor hunts.</summary>
         static void WaitsInHarness(object __0, Entity ___entity, ref bool __result)
         {
-            if (!__result || ___entity?.WatchedAttributes?.GetBool(SledTeamSystem.AttrHarnessed) != true) return;
+            if (!__result || !SledTeamSystem.InSledHarness(___entity)) return;
             string task = __0.GetType().Name;
             foreach (string may in new[] { "AiTaskIdle", "AiTaskLookAround", "AiTaskFollowLead", "AiTaskGetOutOfWater", "AiTaskMeleeAttack" }) if (task.StartsWith(may, StringComparison.Ordinal)) return;
             __result = false;

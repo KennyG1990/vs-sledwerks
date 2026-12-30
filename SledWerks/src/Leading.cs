@@ -23,7 +23,7 @@ namespace SledWerks
             foreach (var r in ropes)
             {
                 var (animal, hand) = r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Hand ? (r.A, r.B) : r.B.Tie == RopeTie.Entity && r.A.Tie == RopeTie.Hand ? (r.B, r.A) : (null, null);
-                if (animal != null && sapi.World.GetEntityById(animal.EntityId)?.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed) == true) holders[animal.EntityId] = hand.EntityId;
+                if (animal != null && SledTeamSystem.InSledHarness(sapi.World.GetEntityById(animal.EntityId))) holders[animal.EntityId] = hand.EntityId;
             }
         }
 
@@ -35,6 +35,7 @@ namespace SledWerks
             if (!Holder(___entity, out var who)) return true;
             ___targetEntity = who; __result = who.Pos.DistanceTo(___entity.Pos) > 2.5; return false;
         }
-        public static bool StillHeld(EntityAgent __1, ref ClothPoint __result) { if (!Holder(__1, out _)) return true; __result = held; return false; }
+        // The game's own lead is __0. There is none when it was a rope from RopeWerks, and that has just been tied to something else.
+        public static bool StillHeld(ClothSystem __0, EntityAgent __1, ref ClothPoint __result) { if (Holder(__1, out _)) { __result = held; return false; } __result = null; return __0 != null; }
     }
 }

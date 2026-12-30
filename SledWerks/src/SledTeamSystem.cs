@@ -177,6 +177,8 @@ namespace SledWerks
         public const string AttrSatiety = "atlasSatiety";
         public const string AttrOwner = "atlasHarnessOwner";
         public const string AttrHarnessItem = "atlasHarnessItem";
+        /// <summary>Other mods harness animals too, and with the same mark. This is about ours only.</summary>
+        public static bool InSledHarness(Entity e) => e?.WatchedAttributes is { } w && w.GetBool(AttrHarnessed) && w.GetString(AttrHarnessItem) == "sledwerks:sledharness";
         public const string TeamOwnerTag = "atlasTeamOwner";
         const string LegacyAttrDraftId = "atlasHarnessSpec";
         const string LegacyAttrStamina = "atlasStamina";
@@ -603,7 +605,7 @@ namespace SledWerks
             int count = 0;
             foreach (var er in atlas.Ropes)
             {
-                if (er.Spec?.Kind != GanglineKind) continue;
+                if (er.Spec?.Kind != GanglineKind && !TryParseGangNote(er.Note, out _, out _)) continue;
                 bool onBody = (er.A.Tie == RopeTie.Body && er.A.BodyId == body.Id) || (er.B.Tie == RopeTie.Body && er.B.BodyId == body.Id);
                 if (!onBody) continue;
                 count++;
@@ -1244,6 +1246,8 @@ namespace SledWerks
         /// A rope from RopeWerks between a harnessed animal and a sled is a towline like any other. The first free place in the team is its own,
         /// and as much of the rope is let out as that place needs. A rope that is too short leaves the animal running beside the pair behind.
         /// </summary>
+        RopeWerks.RopeSystem hands;
+        readonly HashSet<Guid> toldFull = new(), seenSleds = new();
         void GiveRopesTheirPlaces()
         {
             foreach (var r in atlas.Ropes.ToList())
@@ -1263,11 +1267,12 @@ namespace SledWerks
                 var near = sapi.World.NearestPlayer(ent.Pos.X, ent.Pos.Y, ent.Pos.Z) as IServerPlayer;
                 if (near?.Entity == null || near.Entity.Pos.DistanceTo(ent.Pos) > 12) near = null;
                 int slot = Array.IndexOf(used, false);
-                if (slot < 0) { Tell(near, "gangline-full"); continue; }
+                if (slot < 0) { if (toldFull.Add(r.Id)) Tell(near, "gangline-full"); continue; }
+                toldFull.Remove(r.Id);
                 int row = slot / 2, side = (slot & 1) == 0 ? -1 : 1;
                 string place = FormattableString.Invariant($"gang:row={row};side={side}");
                 r.Note = string.IsNullOrEmpty(r.Note) ? place : r.Note + ";" + place;
-                atlas.SetRopeLength(r.Id, Math.Min(RowLength(row), r.Full), r.Full);
+                hands?.DrawIn(r.Id, Math.Min(RowLength(row), r.Full));
                 if (r.Full < RowLength(row) - 0.05) Tell(near, "towrope-short", r.Full.ToString("0.#"), RowLength(row).ToString("0.#"));
                 else Tell(near, "gangline-hitched", row + 1, Lang.GetL(near?.LanguageCode ?? "en", side < 0 ? "sledwerks:sled-side-left" : "sledwerks:sled-side-right"), count + 1);
             }
@@ -1277,6 +1282,7 @@ namespace SledWerks
         {
             if (atlas == null || sapi == null) return;
             topologyDirty = false;
+            hands ??= sapi.ModLoader.GetModSystem<RopeWerks.RopeSystem>();
             CleanOrphans();
             GiveRopesTheirPlaces();
             var ropes = atlas.Ropes;
@@ -1301,6 +1307,7 @@ namespace SledWerks
                 Guid bid = aEnt ? r.B.BodyId : r.A.BodyId;
                 var body = atlas.GetBody(bid);
                 if (body == null || !body.Tags.ContainsKey(SledTag)) continue;
+                if (r.Spec?.Kind != GanglineKind && !TryParseGangNote(r.Note, out _, out _)) continue;          // a ninth one has no place in the team
                 if (!body.Tags.ContainsKey(TeamOwnerTag)) body.SetTag(TeamOwnerTag, "sledwerks");
                 long eid = aEnt ? r.A.EntityId : r.B.EntityId;
                 if (sapi.World.GetEntityById(eid) is not { Alive: true } ent) continue;
@@ -1379,6 +1386,14 @@ namespace SledWerks
                 if (!body.Tags.ContainsKey(TeamOwnerTag)) body.SetTag(TeamOwnerTag, "sledwerks");
                 var t = GetOrCreateTeam(body);
                 FinalizeTeam(t, body);
+            }
+            // Sleds from before the claw stayed down by itself.
+            seenSleds.RemoveWhere(id => atlas.GetBody(id) == null);
+            foreach (var body in bodies)
+            {
+                if (!body.Tags.ContainsKey(SledTag) || !seenSleds.Add(body.Id) || body.Tags.TryGetValue(SledBrakeTag, out var claw) && claw == "1") continue;
+                if (!teams.TryGetValue(body.Id, out var t)) { body.SetTag(SledBrakeTag, "1"); body.SetSignal("brake", 1.0); }
+                else if (t.DriverUid == null) SetBrake(t, body, true);
             }
         }
 
@@ -1464,7 +1479,7 @@ namespace SledWerks
                 RefreshTopology();
             }
             Leading.Update(sapi, atlas.Ropes);
-            bags ??= new BagHold(sapi, atlas, TellDriver);
+            bags ??= new BagHold(sapi, atlas, TellDriver, id => teams.TryGetValue(id, out var t) && t.DriverUid != null ? sapi.World.PlayerByUid(t.DriverUid) : null);
             bags.Check(atlas.GetAllBodies().Where(b => b.Tags.ContainsKey(SledTag)), atlas.Ropes);
             if (teams.Count == 0) return;
 
@@ -1791,7 +1806,7 @@ namespace SledWerks
                     if (ahead < Math.Min(1.0, place * 0.4))
                     {
                         lining = true;
-                        if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) atlas.SetRopeLength(r.Id, Math.Min(r.Full, dist + 0.8), r.Full);
+                        if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
                         double clear = team.HalfWidth + 0.65, passLat = GameMath.Clamp((link.GangSide * clear - curLat) * 3.0, -2.2, 2.2);
                         double passV = Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? Math.Max(0.0, vBodyAlong) + 2.4 : Math.Max(0.0, vBodyAlong) + 0.2;
                         double px = dirX * passV + perpX * passLat, pz = dirZ * passV + perpZ * passLat, ease = Math.Min(1.0, 10.0 * dt);
@@ -1803,7 +1818,7 @@ namespace SledWerks
                         ent.Attributes?.SetBool("atlasSimValid", false);
                         continue;
                     }
-                    if (r.Length > place + 0.05 && dist < r.Length - 0.1 && r.Spec?.Kind != GanglineKind) atlas.SetRopeLength(r.Id, Math.Max(place, dist + 0.05), r.Full);
+                    if (r.Length > place + 0.05 && dist < r.Length - 0.1 && r.Spec?.Kind != GanglineKind) hands?.DrawIn(r.Id, Math.Max(place, dist + 0.05));
                     if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, 0.8);
                 }
 
