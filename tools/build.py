@@ -1,6 +1,6 @@
 """Compile Atlas Core, RopeWerks, and SledWerks from main, and package clean standalone ZIPs into run/dist.
 Zero .cs source files and zero vs-live references enter the release archives."""
-import json, os, subprocess, sys, zipfile
+import hashlib, json, os, subprocess, sys, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -59,6 +59,13 @@ def compile_mod(name, src, refs, root, strict=False):
     {"".join(f'<Reference Include="{r}" Private="false" />' for r in refs)}
   </ItemGroup>
 </Project>""", "utf-8")
+    # What went in last time and what comes out are the same as long as nothing in here changed.
+    dll, stamp = OUT / name / f"{name}.dll", d / "built.sha256"
+    h = hashlib.sha256((d / f"{name}.csproj").read_bytes())
+    for f in sorted(Path(src).rglob("*.cs")) + [Path(r) for r in refs]:
+        h.update(str(f).encode() + hashlib.sha256(f.read_bytes()).digest())
+    if dll.exists() and stamp.exists() and stamp.read_text() == h.hexdigest() + hashlib.sha256(dll.read_bytes()).hexdigest():
+        return dll
     cmd = ["dotnet", "build", str(d), "-c", "Release", "-o", str(OUT / name), "--nologo", "-v", "q", "-p:UseSharedCompilation=false", "-nodeReuse:false"]
     if strict:
         cmd.append("-warnaserror")
@@ -66,7 +73,8 @@ def compile_mod(name, src, refs, root, strict=False):
     if r.returncode != 0 or (strict and ": warning " in (r.stdout + r.stderr)):
         print(f"BUILD FAILED OR WARNED: {name}\n{r.stdout}\n{r.stderr}", file=sys.stderr)
         sys.exit(1)
-    return OUT / name / f"{name}.dll"
+    stamp.write_text(h.hexdigest() + hashlib.sha256(dll.read_bytes()).hexdigest())
+    return dll
 
 
 def pack(dest_zip, root, dll, license_path):
