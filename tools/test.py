@@ -151,6 +151,11 @@ def run_robot_mode(mode: str, robot_zip: Path, extra_zips=(), data_override=None
     for line in txt.splitlines():
         if re.search(r"\[sledtest\]|\[(?:Fatal|Error)\]|Exception", line, re.I):
             print(line[:480], flush=True)
+    # what the mod itself notes while it works: bags that slip, animals that leave a team
+    debug = data / "Logs/server-debug.log"
+    for line in (debug.read_text("utf-8-sig", "replace").splitlines() if debug.is_file() else ()):
+        if "[SledWerks]" in line:
+            print(line[:300], flush=True)
     passes = len(re.findall(r"\[sledtest\] PASS ", txt))
     fails = len(re.findall(r"\[sledtest\] FAIL ", txt))
     mod_errs = [l for l in txt.splitlines() if re.search(r"\[(Fatal|Error)\]", l) and any(m in l.lower() for m in ("sledwerks", "atlasphysics", "ropewerks", "sledrobot"))]

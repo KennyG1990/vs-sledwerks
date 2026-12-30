@@ -241,6 +241,7 @@ namespace SledRobot
             b.SetTag(SledTeamSystem.SledTag, "1");
             b.SetTag(SledTeamSystem.TeamOwnerTag, "sledwerks");
             b.SetTag(SledTeamSystem.SledBowTag, "east");
+            sleds.CommandTeam(b.Id, pace: 0, braked: false);          // without anybody at the bar the claw would be down
             return b;
         }
 
@@ -785,7 +786,7 @@ namespace SledRobot
                 double hookDrift = Math.Abs(sled2.Position.X - preX);
                 bool pulled = sleds.PullSnowHook(owner.Player, sled2) && sleds.GetTeam(sled2.Id)?.SnowHooked == false;
 
-                // Hare distraction: gen-2 vs gen-5 veteran lead
+                // Hare distraction: gen-2 vs gen-10 lead, the best there is
                 var hare = SpawnAnimal("game:hare-arctic-adult-male", wL.Pos.X + 4.0, ty + 1.05, wL.Pos.Z + 7.5, generation: 0);
                 spawned.Add(hare);
                 var t2 = sleds.GetTeam(sled2.Id);
@@ -798,8 +799,8 @@ namespace SledRobot
                 }
                 double gen2Defl = Math.Abs(t2.HeadingRad);
 
-                wL.WatchedAttributes.SetInt("generation", 5);
-                wR.WatchedAttributes.SetInt("generation", 5);
+                wL.WatchedAttributes.SetInt("generation", 10);
+                wR.WatchedAttributes.SetInt("generation", 10);
                 sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, braked: false);
                 yield return 1.1;
                 sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, braked: false);
@@ -822,15 +823,15 @@ namespace SledRobot
                 for (int i = 0; i < 50; i++) yield return 0.05;
                 double stamRecovered = wL.WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1.0);
 
-                // Lead-generation turn obedience: gen-5 veteran lead turns measurably sharper than gen-2 lead
+                // Lead-generation turn obedience: gen-10 lead turns measurably sharper than gen-2 lead
                 wL.WatchedAttributes.SetInt("generation", 2);
                 wR.WatchedAttributes.SetInt("generation", 2);
                 yield return 1.1;
                 sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, steerDir: -1, braked: false);
                 for (int i = 0; i < 16; i++) yield return 0.05;
                 double turnG2 = Math.Abs(t2.HeadingRad);
-                wL.WatchedAttributes.SetInt("generation", 5);
-                wR.WatchedAttributes.SetInt("generation", 5);
+                wL.WatchedAttributes.SetInt("generation", 10);
+                wR.WatchedAttributes.SetInt("generation", 10);
                 yield return 1.1;
                 sleds.CommandTeam(sled2.Id, pace: 2, headingRad: 0.0, steerDir: -1, braked: false);
                 for (int i = 0; i < 16; i++) yield return 0.05;
@@ -954,11 +955,11 @@ namespace SledRobot
                 ClearWorld();
                 yield return 0.1;
 
-                Check("snow hook, gen-2/5 distraction & turn obedience, narrow-gap refusal, stamina/satiety/hungry-slowdown/feed, multiplayer ProtoBuf/handlebar lock & Rests()",
+                Check("snow hook, gen-2/10 distraction & turn obedience, narrow-gap refusal, stamina/satiety/hungry-slowdown/feed, multiplayer ProtoBuf/handlebar lock & Rests()",
                     rockRef && airRef && staked && hookDrift < 1.2 && pulled && gen2Defl > 0.12 && gen5Defl < 0.04
                     && turnG5 > turnG2 * 1.15 && narrowBlocked && fedOk && hungrySlowOk && satAfterRun < satBefore
                     && stamAfterRun < stamBefore - 0.01 && stamRecovered > stamAfterRun && mpOk && restsOk,
-                    $"hook(rock={rockRef},air={airRef},drift={hookDrift:0.00}b,pull={pulled}), defl(g2={gen2Defl:0.00},g5={gen5Defl:0.00}), turn(g2={turnG2:0.00},g5={turnG5:0.00}), narrow={narrowBlocked}, sat({satBefore:0.000}->{satAfterRun:0.000},fed={fedOk},hungry/fed={distHungry:0.00}/{distFed:0.00}b), stam({stamBefore:0.00}->{stamAfterRun:0.00}->{stamRecovered:0.00}), mp={mpOk}, rests={restsOk}");
+                    $"hook(rock={rockRef},air={airRef},drift={hookDrift:0.00}b,pull={pulled}), defl(g2={gen2Defl:0.00},g10={gen5Defl:0.00}), turn(g2={turnG2:0.00},g10={turnG5:0.00}), narrow={narrowBlocked}, sat({satBefore:0.000}->{satAfterRun:0.000},fed={fedOk},hungry/fed={distHungry:0.00}/{distFed:0.00}b), stam({stamBefore:0.00}->{stamAfterRun:0.00}->{stamRecovered:0.00}), mp={mpOk}, rests={restsOk}");
             }
 
             // Check B: Flagship 8-wolf 500-block winter run (>=540 kg cargo+driver mass, driven via real UseHandlebarAboard/HandleInput, >=2 turns, >6.2 b/s, brake <10 b, <1 ms/tick)

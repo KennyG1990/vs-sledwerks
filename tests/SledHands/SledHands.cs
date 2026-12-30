@@ -207,7 +207,10 @@ namespace SledHands
             foreach (var wolf in wolves)
             {
                 foreach (var w in Take(coil++)) yield return w; for (int k = 0; k < 6 && !InHand(); k++) foreach (var w in Use(wolf)) yield return w; var stood = wolf.Pos.XYZ;
-                double side = Me.Pos.Z > sled.Position.Z ? 2 : -2; foreach (var w in Walk(() => sled.LocalToWorld(new Vec3d(3.3, 0, mid + side)))) yield return w; for (int i = 0; i < 60 && wolf.Pos.DistanceTo(Me.Pos) > 3.5; i++) yield return .1; led = Math.Max(led, wolf.Pos.XYZ.DistanceTo(stood));
+                double side = Me.Pos.Z > sled.Position.Z ? 2 : -2;
+                // The first one on a way round, or it proves nothing when they all stand beside the sled already.
+                if (coil == 6) { foreach (var w in Walk(() => sled.LocalToWorld(new Vec3d(11, 0, mid + side * 2)))) yield return w; for (int i = 0; i < 80 && wolf.Pos.DistanceTo(Me.Pos) > 3.5; i++) yield return .1; led = wolf.Pos.XYZ.DistanceTo(stood); Log($"led away from the sled: the wolf walked {led:0.0} and stands {wolf.Pos.DistanceTo(Me.Pos):0.0} from the player"); }
+                foreach (var w in Walk(() => sled.LocalToWorld(new Vec3d(3.3, 0, mid + side)))) yield return w; for (int i = 0; i < 60 && wolf.Pos.DistanceTo(Me.Pos) > 3.5; i++) yield return .1; led = Math.Max(led, wolf.Pos.XYZ.DistanceTo(stood));
                 if (coil == 7) foreach (var w in Shot("s1b-led-to-the-sled", true)) yield return w;
                 for (int k = 0; k < 4 && InHand(); k++) { for (int i = 0; i < 60 && !Aim().Contains(freight ? "sleddeck" : "sledbed"); i++) { Look(sled.LocalToWorld(nose)); yield return .05; } if (coil == 6) Log($"front of the sled: looking at {Aim()}, standing at {sled.WorldToLocal(Me.Pos.XYZ)}, {frames.Rate:0} pictures a second"); foreach (var w in Click()) yield return w; yield return .5; }
                 yield return .6;

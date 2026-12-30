@@ -1392,6 +1392,7 @@ namespace SledWerks
             foreach (var body in bodies)
             {
                 if (!body.Tags.ContainsKey(SledTag) || !seenSleds.Add(body.Id) || body.Tags.TryGetValue(SledBrakeTag, out var claw) && claw == "1") continue;
+                if (body.Tags.TryGetValue(TeamOwnerTag, out var owner) && owner != "sledwerks") continue;          // another mod drives it
                 if (!teams.TryGetValue(body.Id, out var t)) { body.SetTag(SledBrakeTag, "1"); body.SetSignal("brake", 1.0); }
                 else if (t.DriverUid == null) SetBrake(t, body, true);
             }
@@ -1639,6 +1640,8 @@ namespace SledWerks
                     || (link.EntityIsA ? (r.A.Tie != RopeTie.Entity || r.A.EntityId != link.EntityId || r.B.Tie != RopeTie.Body || r.B.BodyId != body.Id)
                                        : (r.B.Tie != RopeTie.Entity || r.B.EntityId != link.EntityId || r.A.Tie != RopeTie.Body || r.A.BodyId != body.Id)))
                 {
+                    sapi.Logger.Debug("[SledWerks] {0} left the team at {1:0.0} blocks/s: {2}", ent?.Code, Math.Sqrt(body.LinearVelocity.X * body.LinearVelocity.X + body.LinearVelocity.Z * body.LinearVelocity.Z),
+                        r == null ? "its rope is gone" : ent == null ? "it is not loaded" : !ent.Alive ? "it died" : r.A.Tie == RopeTie.Loose || r.B.Tie == RopeTie.Loose ? $"its rope came off or broke, {r.Spec?.Kind} bears {r.EffectiveBreaks:0} N" : "it is out of its harness or tied elsewhere");
                     team.Traces.RemoveAt(i);
                     continue;
                 }
