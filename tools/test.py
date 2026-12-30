@@ -199,11 +199,11 @@ def run_standalone():
     data, port, env, cmd, opt = make_server_dir("standalone", mods)
     cmds = [
         "/atlas selftest",
-        "/setblock sledwerks:sledrunner-wood-east =512000 10 =512000",
-        "/setblock sledwerks:sledrunner-bone-east =512001 10 =512000",
-        "/setblock sledwerks:sledrunner-iron-east =512002 10 =512000",
-        "/setblock sledwerks:sleddeck-east =512003 10 =512000",
-        "/setblock sledwerks:sledhandlebar-east =512004 10 =512000",
+        "/setblock sledwerks:sledbed-wood-bow-east =512000 10 =512000",
+        "/setblock sledwerks:sledbed-bone-bowleft-east =512001 10 =512000",
+        "/setblock sledwerks:sledbed-iron-bedright-east =512002 10 =512000",
+        "/setblock sledwerks:sledhandlebar-lowleft-east =512003 10 =512000",
+        "/setblock sledwerks:sledrunner-iron-east =512004 10 =512000",
         "/time",
     ]
     b1, d1, rc1, log1 = boot_and_run(data, port, cmd, opt, cmds, "Handling Console Command /time", 90)
@@ -262,13 +262,13 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "cases", "ten", "restart", "oldworld", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "shape", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "cases", "ten", "restart", "oldworld", "standalone", "interop", "all"])
     p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
     p.add_argument("--old", help="for oldworld: a folder with atlasphysics.zip, ropewerks.zip, sledwerks.zip and SledRobot.zip of an older version")
     args = p.parse_args()
     if "oldworld" in args.modes and not args.old:
         p.error("oldworld needs --old FOLDER")
-    modes = ["runner", "small", "bags", "mvp", "team", "cases", "ten", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    modes = ["runner", "small", "shape", "bags", "mvp", "team", "cases", "ten", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
     parts = []
     for m in modes:
         parts += ["habits", "stops", "stumbles", "behind", "turns", "teamrun"] if m == "team" else [m]

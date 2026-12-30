@@ -15,6 +15,7 @@
  "replaceable": 900,
  "resistance": 2.5,
  "maxstacksize": 8,
+ "drops": [{ "type": "item", "code": "game:plank-oak", "quantity": { "avg": 4 } }, { "type": "item", "code": "game:leather-normal-plain", "quantity": { "avg": 1 } }, { "type": "item", "code": "game:rod-copper", "quantity": { "avg": 1 } }],
  "blockmaterial": "Wood",
  "sounds": {
   "place": "game:block/planks",
@@ -52,14 +53,6 @@
    "base": "block/sledhandlebar",
    "rotateY": 90
   }
- },
- "creativeinventory": {
-  "general": [
-   "*-north"
-  ],
-  "mechanics": [
-   "*-north"
-  ]
  },
  "guiTransform": {
   "rotation": {
@@ -196,13 +189,6 @@
  },
  "attributes": {
   "atlasMass": 22,
-  "handbook": {
-   "extraSections": [
-    {
-     "title": "sledwerks:hb-sledhandlebar-use-title",
-     "text": "sledwerks:hb-sledhandlebar-use-text"
-    }
-   ]
-  }
+  "handbook": { "exclude": true }
  }
 }

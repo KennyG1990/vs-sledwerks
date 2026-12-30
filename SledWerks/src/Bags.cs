@@ -21,13 +21,16 @@ namespace SledWerks
     {
         public BlockFacing Side => BlockFacing.FromCode(Variant["side"]) ?? BlockFacing.NORTH;
         public bool Big => Variant["size"] == "back";
+        /// <summary>It hangs on a rail or lies on a bed. Otherwise it lies on the ground.</summary>
+        public bool Hangs => Variant["lie"] == "on";
 
         public override bool TryPlaceBlock(IWorldAccessor world, IPlayer by, ItemStack stack, BlockSelection sel, ref string failure)
         {
             // The bed is low, and people look down on it: any click on it will do.
             var ba = world.BlockAccessor; if (sel.Face != null && ba.GetBlock(sel.Position.AddCopy(sel.Face.Opposite)) is BlockSledBed at)
             {
-                var bed = sel.Position.AddCopy(sel.Face.Opposite); var left = at.Side.GetCW(); var hit = sel.HitPosition ?? new Vec3d(.5, .5, .5); var to = Big ? BlockFacing.UP : sel.Face == left || sel.Face == left.Opposite ? sel.Face : (hit.X - .5) * left.Normali.X + (hit.Z - .5) * left.Normali.Z > 0 ? left : left.Opposite;
+                var bed = sel.Position.AddCopy(sel.Face.Opposite); var right = at.Side.GetCW(); var hit = sel.HitPosition ?? new Vec3d(.5, .5, .5); string half = SledShape.Half(ba, bed, at);          // half of a wide bed has one rail
+                var to = Big ? BlockFacing.UP : half == "right" ? right : half == "left" ? right.Opposite : sel.Face == right || sel.Face == right.Opposite ? sel.Face : (hit.X - .5) * right.Normali.X + (hit.Z - .5) * right.Normali.Z > 0 ? right : right.Opposite;
                 if (to != sel.Face) { sel = sel.Clone(); sel.Position = bed.AddCopy(to); sel.Face = to; }
             }
             string lie = "lying"; var side = SledModSystem.FacingFromLook(by?.Entity);

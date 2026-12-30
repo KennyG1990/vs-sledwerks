@@ -20,11 +20,10 @@ For Vintage Story `1.22.8`. Stands on **[Atlas Core](https://github.com/KennyG19
 
 | Part | What it does |
 |---|---|
-| **Sled Bed** (`wood`, `bone`, `iron`) | Two runners, a low lashed bed and side rails in one block: one block wide, knee high, room for eight stacks. Beds stand one behind the other, and the foremost one carries the bow. |
-| **Sled Stern** | Runners with footboards to stand on, a handlebar and an iron claw brake. Sneak + right-click on the ground to ready the sled, right-click to step on and drive, Shift for the brake, Sneak + right-click when stopped to park it back into blocks. The claw is down whenever nobody holds the bar. |
+| **Sled Bed** (`wood`, `bone`, `iron`) | Two runners, a low lashed bed and side rails in one block, knee high, room for eight stacks. Up to five stand one behind the other, and the foremost one carries the bow. Set a second row beside the first, and the two join into one wide sled: twice the load, and room for a friend. |
+| **Sled Stern** | Runners with footboards to stand on, a handlebar and an iron claw brake. A wide sled has two, joined under one long bar. Sneak + right-click on the ground to ready the sled, right-click to step on and drive, Shift for the brake, Sneak + right-click when stopped to park it back into blocks. The claw is down whenever nobody holds the bar. |
 | **Rope** | Any coil from RopeWerks. One rope for each wolf, from the front of the sled to the harness. |
 | **Side Bag**, **Back Bag** | Four stacks on the side rail, ten on the bed. What lies in them counts with its real weight, right where it hangs. A heavy bag comes off in a hard turn or stop and stays in the snow with everything in it, unless a rope from RopeWerks is tied over it. |
-| **Freight Sled** (runner, deck, handlebar) | The wide one for heavy loads: two rows of runners, a deck you can stand chests and other blocks on, and a handlebar for the top. |
 | **Snow Hook** | Twin-fluke iron anchor on a length of RopeWerks rope. Stake into snow or soft earth within 8 blocks of a sled to hold the team fast while away. |
 | **Sled Harness** | Leather draft collar for hand-raised wolves, wolves bred to generation 2 and mod-added sled dogs (`config/sledanimals.json`). An animal in harness waits where it stands and leaves people alone. Only whoever put it on, their group and the owner of the animal take it off, hitch the animal or drive its team. Interoperates cleanly with shared `atlasHarnessed` entity attributes. |
 
@@ -43,7 +42,7 @@ Wolves bred to generation 2 take the harness too. The first generations still hu
 
 1. Install Vintage Story `1.22.8`. Download the three ZIP files from [Download](#download). In the game's main menu click **Mod Manager**, then **Open Mods Folder**, and drop them in. Leave them zipped, and start the game again.
 2. Raise two or more wolves as above, and fit each grown one with a **sled harness**.
-3. Place one to three **sled beds** in a row on the snow and a **sled stern** behind them. Sneak + right-click the stern: the blocks are a sled now.
+3. Place one to five **sled beds** in a row on the snow and a **sled stern** behind them. For a wide sled do the same again right beside it. Sneak + right-click the stern: the blocks are a sled now.
 4. Take a **coil of rope**. Right-click a wolf in harness, and it comes along with you. Lead it to the sled and right-click the front of the sled. Do this for every wolf. The first pair needs 2.8 blocks of rope, every further pair 2.2 blocks more.
 5. Right-click the handlebar to step on. **W** starts the team and steps it up from walk to trot to run. **S** steps it down. Whenever she is faster than the pace you set, you drag a foot in the snow. You do the same while one of the team has fallen behind and has to get past, and you lift its rope over the bar when it is caught there. **A** and **D** steer. **Shift** puts the claw down: that is for when the foot is not enough. Right-click again to let go.
 
@@ -57,6 +56,7 @@ A stronger rope holds a harder knock. What a rope bears depends on what it is ma
 
 ## Core Rules
 
+- **A sled looks like a sled:** one or two beds wide, one to five long, knee high, with only the handlebar above that. Nothing is built on top of it but bags.
 - **Teams of 2 to 8:** Eight wolves comfortably pull a musher and 400–500 kg of cargo across snow faster than sprinting.
 - **Lead pair matters:** The front pair steers. A young generation turns wide and is drawn to hares and other game, the tenth ignores them.
 - **Terrain matters:** Snow gives swift straight glide and crisp carving; ice is faster with wider drift; bare soil drags sleds to a stop.
@@ -80,7 +80,7 @@ python tools/build.py
 python tools/test.py all
 ```
 
-`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `cases`, `ten`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse. `tools/test.py oldworld --old FOLDER` lets an older version save a world and opens it with this one.
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `shape`, `bags`, `mvp`, `team`, `cases`, `ten`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse. `tools/test.py oldworld --old FOLDER` lets an older version save a world and opens it with this one.
 
 ## Direction & Tracking
 
