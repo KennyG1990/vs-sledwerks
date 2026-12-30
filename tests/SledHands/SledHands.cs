@@ -74,7 +74,7 @@ namespace SledHands
             // A window without a screen never holds the mouse. For the player's hands it has to look as if it did.
             harmony = new Harmony("sledhands"); var clicks = AccessTools.TypeByName("Vintagestory.Client.NoObf.SystemMouseInWorldInteractions"); foreach (var name in new[] { "OnFinalizeFrame", "OnGameTick" }) harmony.Patch(AccessTools.Method(clicks, name), prefix: new HarmonyMethod(typeof(Hands), nameof(ClicksReachTheWorld)));
             harmony.Patch(AccessTools.Method("Vintagestory.Client.NoObf.SystemPlayerControl:SendServerPackets"), prefix: new HarmonyMethod(typeof(Hands), nameof(KeysReachThePlayer))); harmony.Patch(AccessTools.PropertyGetter(capi.Input.GetType(), "MouseGrabbed"), postfix: new HarmonyMethod(typeof(Hands), nameof(HoldsTheMouse)));
-            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : (string)a[0] == "size" ? Size() : Sled((string)a[0] is "dogs" or "bags" or "wide", (string)a[0] == "wide", (string)a[0] == "bags")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
+            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : (string)a[0] == "size" ? Size() : Sled((string)a[0] is "dogs" or "bags" or "wide", (string)a[0] == "wide", (string)a[0] is "bags" or "strap", (string)a[0] != "strap")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
         }
         public override void Dispose() { harmony?.UnpatchAll("sledhands"); me = null; }
         static void HoldsTheMouse(ref bool __result) { if (me?.run != null) __result = true; }
@@ -176,7 +176,7 @@ namespace SledHands
 
         /// <summary>A sled from nothing but parts in the hand, four wolves with minds of their own, and a run over the snow.</summary>
         string said;
-        IEnumerable<double> Sled(bool raised, bool wide = false, bool bags = false)
+        IEnumerable<double> Sled(bool raised, bool wide = false, bool bags = false, bool ride = true)
         {
             yield return 2; Tidy(); foreach (var w in Server(() => { var c = Yard.Sapi.World.Calendar; c.Add((float)GameMath.Mod(11 - c.HourOfDay, c.HoursPerDay)); })) yield return w;
             int x0 = (int)Me.Pos.X + 4, z0 = (int)Me.Pos.Z, y = 0; bool there = false; EntityAgent[] wolves = null;
@@ -238,7 +238,7 @@ namespace SledHands
                 for (int k = 0; k < 4 && Held(); k++) { Look(On(1.5, .3, .9)); yield return .3; if (k == 0) Log($"second knot: looking at {Aim()}"); foreach (var w in Click()) yield return w; yield return .5; } yield return 1;
                 tiedAt = Out(new Vec3d()); strap = Seen.Ropes.FirstOrDefault(r => r.A.Tie == RopeTie.Body && r.B.Tie == RopeTie.Body); var look = Sleds.BagsOf(sled.Id).ToList(); Check("a rope from one rail to the other is a strap over the big bag", look.Any(l => l.Kg > 60 && l.Straps == 1), $"{(strap == null ? "no rope" : $"{strap.Length:0.0} blocks of {strap.Spec.Kind}")}; {string.Join(", ", look.Select(l => FormattableString.Invariant($"{l.Kg:0} kg {l.Straps} strap(s)")))}");
                 foreach (var spot in new[] { new Vec3d(3.6, 0, 3.4) }) foreach (var w in Walk(() => Out(spot))) yield return w; Look(On(1.5, .5, .5)); foreach (var w in Shot("b1-loaded")) yield return w; foreach (var w in Walk(() => Out(new Vec3d(-1.9, 0, 2.6)))) yield return w; Look(On(1.5, .6, .5)); foreach (var w in Shot("b2-loaded-from-behind")) yield return w; parked = sled.Position.Clone();
-                Check("the strap does not move the sled", Out(new Vec3d()).DistanceTo(tiedAt) < .1 && Bags("back-on") == 1 && Bags("side-on") == 2, $"{Out(new Vec3d()).DistanceTo(tiedAt):0.00} blocks since it was tied"); foreach (var w in Server(() => Give((null, 0), (null, 0), (null, 0), ("sledwerks:sledharness", 2), ("sledwerks:sledharness", 2), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1)))) yield return w;
+                Check("the strap does not move the sled", Out(new Vec3d()).DistanceTo(tiedAt) < .1 && Bags("back-on") == 1 && Bags("side-on") == 2, $"{Out(new Vec3d()).DistanceTo(tiedAt):0.00} blocks since it was tied"); if (!ride) yield break; foreach (var w in Server(() => Give((null, 0), (null, 0), (null, 0), ("sledwerks:sledharness", 2), ("sledwerks:sledharness", 2), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1)))) yield return w;
             }
 
             // four wolves of the third generation, awake and with their own minds
