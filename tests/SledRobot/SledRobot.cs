@@ -342,6 +342,19 @@ namespace SledRobot
             Check("in a hard stop the heavy bag comes off, the light one and the strapped one stay", before && Has(light) && !Has(heavy) && Has(tied), $"up to speed all three on {before}; then light {Has(light)}, heavy {Has(heavy)}, heavy under a rope {Has(tied)}; {pull:0} N pulled at it");
             Check("and nothing of what was in it is lost", inIt == 64, $"{inIt} of 64 ingots in the bag at {lies}");
 
+            // tied down while it was still blocks on the snow
+            ba.SetBlock(Id("sledwerks:sledhandlebar-low-east"), new BlockPos(ox, ty + 1, oz - 6, 0)); ba.SetBlock(Id("sledwerks:sledbed-iron-bed-east"), new BlockPos(ox + 1, ty + 1, oz - 6, 0)); ba.SetBlock(Id("sledwerks:sledbed-iron-bow-east"), new BlockPos(ox + 2, ty + 1, oz - 6, 0)); ba.SetBlock(Id("sledwerks:sledbag-back-on-east"), new BlockPos(ox + 1, ty + 2, oz - 6, 0));
+            RopeEnd Rail(double z) => RopeEnd.ToWorld(new Vec3d(ox + 1.5, ty + 1.38, oz - 6 + z), new BlockPos(ox + 1, ty + 1, oz - 6, 0)); var before2 = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-flax", Texture = "ropewerks:rope/flax", Thickness = .07, KgPerBlock = .35, Breaks = 39240, Stretch = .08, Grip = RopeGrip.Rope }, Rail(-.02), Rail(1.02), 3.2, 10, new[] { new Vec3d(ox + 1.5, ty + 1.38, oz - 6.02), new Vec3d(ox + 1.5, ty + 2.7, oz - 6), new Vec3d(ox + 1.5, ty + 2.7, oz - 5), new Vec3d(ox + 1.5, ty + 1.38, oz - 4.98) }); yield return 1;
+            sleds.LaunchSled(null, new BlockPos(ox, ty + 1, oz - 6, 0), out var early); yield return 2; Check("a rope tied over the bag before the sled was readied holds it too", early != null && On(early).Straps == 1, $"{(early == null ? "no sled" : $"{On(early).Straps} strap(s)")}, the rope {before2.Length:0.0} long over {before2.Guides.Count} edges");
+            if (early != null) { double tight = before2.Length; atlas.SetRopeLength(before2.Id, tight * .98, 10); yield return .5; Check("hauled in it pulls back, so that hands come to an end", before2.Tension > 500 && before2.Tension < before2.EffectiveBreaks, $"2 % shorter it carries {before2.Tension:0} N of {before2.EffectiveBreaks:0}"); }
+
+            // what the bags cost the server: two physics steps a tick, and a look five times a second
+            {
+                var hold = typeof(SledTeamSystem).GetField("bags", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(sleds); var feel = hold.GetType().GetMethod("Feel").CreateDelegate<Action<ISubGridBody, double>>(hold); var look = hold.GetType().GetMethod("Check").CreateDelegate<Action<IEnumerable<ISubGridBody>, IReadOnlyCollection<IRope>>>(hold);
+                var just = new[] { tied }; var ropes = atlas.Ropes; for (int k = 0; k < 200; k++) feel(tied, .025); var t1 = Stopwatch.StartNew(); for (int k = 0; k < 2000; k++) feel(tied, .025); t1.Stop(); var all = atlas.GetAllBodies().Where(b => b.Tags.ContainsKey(SledTeamSystem.SledTag) && sleds.BagsOf(b.Id).Any()).ToList(); var t2 = Stopwatch.StartNew(); for (int k = 0; k < 400; k++) look(all, ropes); t2.Stop();
+                double step = t1.Elapsed.TotalMilliseconds / 2000, slow = t2.Elapsed.TotalMilliseconds / 400 / Math.Max(1, all.Count), tick = step * 2 + slow * 5 / 20; Check("a loaded sled costs the server next to nothing", tick < .01, $"{tick:0.0000} ms a tick: {step:0.0000} a step, {slow:0.0000} a look, with {all.Count} loaded sleds and {ropes.Count} ropes about");
+            }
+
             // into a wall: more than a knotted reed rope bears
             var reed = Build(oz + 48, false, false, true); yield return .5; Fill(reed, "sledwerks:sledbag-back", 4, 16); Strap(reed, "reed", .5); yield return 1.5; int had = On(reed).Straps; for (int y = 1; y < 4; y++) for (int z = 46; z < 52; z++) ba.SetBlock(Id("game:rock-granite"), new BlockPos(ox + 30, ty + y, oz + z, 0));
             foreach (var w in Run(12, reed)) yield return w; had = Has(reed) ? On(reed).Straps : 0; double hit = 0; for (int k = 0; k < 50; k++) { yield return .05; hit = Math.Max(hit, On(reed).Pull); } Check("a crash breaks a reed rope", had == 1 && (Has(reed) ? On(reed).Straps == 0 : true), $"{had} before, {(Has(reed) ? On(reed).Straps : 0)} after, the bag is {(Has(reed) ? "still on" : "off")}, {hit:0} N pulled at it, the sled stands {reed.Position.X - ox:0.0} from the start");
@@ -683,10 +696,12 @@ namespace SledRobot
                 string[] wantOutputs = {
                     "sledwerks:sledrunner-wood-north", "sledwerks:sledrunner-bone-north", "sledwerks:sledrunner-iron-north",
                     "sledwerks:sleddeck-north", "sledwerks:sledhandlebar-north",
-                    "sledwerks:sledharness", "sledwerks:gangline", "sledwerks:snowhook"
+                    "sledwerks:sledharness", "sledwerks:snowhook",
+                    "sledwerks:sledbed-wood-bed-north", "sledwerks:sledbed-bone-bed-north", "sledwerks:sledbed-iron-bed-north", "sledwerks:sledhandlebar-low-north",
+                    "sledwerks:sledbag-side-lying-north", "sledwerks:sledbag-back-lying-north"
                 };
                 var gridCodes = new HashSet<string>(sapi.World.GridRecipes.Where(r => r.Output?.Code != null).Select(r => r.Output.Code.ToString()));
-                int missingRecipes = wantOutputs.Count(c => !gridCodes.Contains(c));
+                int missingRecipes = wantOutputs.Count(c => !gridCodes.Contains(c)); bool noTowline = !gridCodes.Contains("sledwerks:gangline"); string stern = new ItemStack(sapi.World.GetBlock(new AssetLocation("sledwerks:sledhandlebar-low-north"))).GetName(), bar = new ItemStack(sapi.World.GetBlock(new AssetLocation("sledwerks:sledhandlebar-north"))).GetName();
 
                 string[] wantBlockLang = {
                     "sledwerks:block-sledrunner-wood-north", "sledwerks:block-sledrunner-bone-north", "sledwerks:block-sledrunner-iron-north",
@@ -719,9 +734,9 @@ namespace SledRobot
                 try { restedHelp = barBlk.GetPlacedBlockInteractionHelp(sapi.World, null, owner.Player).Length == 0; }
                 finally { sapi.ObjectCache.Remove("villagers.off"); }
 
-                Check("P04 survival recipes (8/8), custom textures (7/7), HUD/handbook lang keys, and Rests() interaction help",
-                    missingRecipes == 0 && missingLang == 0 && missingTex == 0 && activeHelp && restedHelp,
-                    $"recipes={wantOutputs.Length - missingRecipes}/{wantOutputs.Length}, tex={wantTex.Length - missingTex}/{wantTex.Length}, missingLang={missingLang}, restsHelp={activeHelp}/{restedHelp}");
+                Check("P04 survival recipes, names of stern and handlebar, custom textures (7/7), HUD/handbook lang keys, and Rests() interaction help",
+                    missingRecipes == 0 && noTowline && stern == "Sled stern" && bar != stern && missingLang == 0 && missingTex == 0 && activeHelp && restedHelp,
+                    $"recipes={wantOutputs.Length - missingRecipes}/{wantOutputs.Length} (missing {string.Join(" ", wantOutputs.Where(c => !gridCodes.Contains(c)))}), old towline {(noTowline ? "gone" : "still craftable")}, '{stern}' and '{bar}', tex={wantTex.Length - missingTex}/{wantTex.Length}, missingLang={missingLang}, restsHelp={activeHelp}/{restedHelp}");
             }
         }
 
@@ -1169,6 +1184,17 @@ namespace SledRobot
             yield return 0.25;
             var soloHook = sleds.StakeSnowHook(null, null, new BlockPos(sx, ty, sz + 8, 0), explicitBody: solo);
             yield return 0.25;
+            // a small loaded sled with a rope over its bag
+            int bz = sz + 12; foreach (var (code, x, y, z) in new[] { ("sledhandlebar-low-east", 0, 0, 0), ("sledbed-iron-bed-east", 1, 0, 0), ("sledbed-iron-bow-east", 2, 0, 0), ("sledbag-side-on-north", 1, 0, 1), ("sledbag-back-on-east", 1, 1, 0) }) ba.SetBlock(Id("sledwerks:" + code), new BlockPos(sx + x, sy + y, bz + z, 0));
+            sleds.LaunchSled(null, new BlockPos(sx, sy, bz, 0), out var loaded); yield return .5;
+            if (loaded != null)
+            {
+                foreach (var c in loaded.GetBlockPositions().Where(c => loaded.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag")).ToList()) { var box = ba.GetBlockEntity(atlas.LivePos(loaded.Id, c.X, c.Y, c.Z)) as BlockEntityContainer; box.Inventory[0].Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:ingot-iron")), c.Y > 0 ? 16 : 6); box.Inventory[0].MarkDirty(); box.MarkDirty(true); }
+                var on = loaded.GetBlockPositions().First(c => loaded.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag-back")).Copy(); RopeEnd At(double up, double z, BlockPos cell) { var e = RopeEnd.ToBody(loaded.Id, new Vec3d(on.X + .5, on.Y + up, on.Z + z), cell); e.KnotFactor = .65; return e; }
+                var over = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-flax", Texture = "ropewerks:rope/flax", Thickness = .07, KgPerBlock = .35, Breaks = 39240, Stretch = .08, Grip = RopeGrip.Rope }, At(-.62, .02, on.DownCopy()), At(-.62, .98, on.DownCopy()), 6, 10); foreach (double z in new[] { .16, .84 }) atlas.AddRopeGuide(over.Id, new RopeGuide { At = At(.32, z, on), Friction = .25 }); atlas.SetRopeLength(over.Id, 2.6, 10); yield return 1.5;
+                loaded.SetTag("sld.bags", FormattableString.Invariant($"{loaded.Mass:R}")); Check("a loaded sled with a rope over its bag is there to be saved", sleds.BagsOf(loaded.Id).Count() == 2 && sleds.BagsOf(loaded.Id).Sum(b => b.Straps) == 1, $"{sleds.BagsOf(loaded.Id).Count()} bags, {sleds.BagsOf(loaded.Id).Sum(b => b.Straps)} strap, {loaded.Mass:0} kg");
+            }
+            else Check("a loaded sled with a rope over its bag is there to be saved", false, "no sled");
             sled.SetTag("sld.savepose", FormattableString.Invariant($"{sled.Position.X:R};{sled.Position.Y:R};{sled.Position.Z:R}"));
 
             Check("sled restart setup saved 4-wolf sled, brake tag, snow hook & 0-wolf hooked sled",
@@ -1204,6 +1230,9 @@ namespace SledRobot
                 sled != null && posDelta < 0.4 && gangRopes.Count == 4 && team != null && team.Traces.Count == 4 && team.LeadGeneration >= 3
                 && hookRopes.Count == 2 && team.SnowHooked && brakeRestored && soloRestored,
                 $"sled={sled != null}, posDelta={posDelta:0.000}b, gang={gangRopes.Count}/4(traces={team?.Traces.Count},leadGen={team?.LeadGeneration}), hooks={hookRopes.Count}/2(hooked={team?.SnowHooked},solo={soloRestored}), brake={brakeRestored}");
+            var load = atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey("sld.bags")); double kg = load != null ? double.Parse(load.Tags["sld.bags"], CultureInfo.InvariantCulture) : 0; int iron = 0;
+            if (load != null) foreach (var c in load.GetBlockPositions().Where(c => load.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag")).ToList()) iron += (sapi.World.BlockAccessor.GetBlockEntity(atlas.LivePos(load.Id, c.X, c.Y, c.Z)) as BlockEntityContainer)?.Inventory.Sum(q => q.StackSize) ?? 0;
+            Check("bags, what is in them and the rope over them are the same after a restart", load != null && sleds.BagsOf(load.Id).Count() == 2 && sleds.BagsOf(load.Id).Sum(b => b.Straps) == 1 && iron == 22 && Math.Abs(load.Mass - kg) < 1, load == null ? "no sled" : $"{sleds.BagsOf(load.Id).Count()} bags with {iron} of 22 ingots, {sleds.BagsOf(load.Id).Sum(b => b.Straps)} strap, {load.Mass:0} kg, before {kg:0}");
             ClearWorld();
         }
 

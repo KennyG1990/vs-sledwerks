@@ -1,8 +1,20 @@
 # SledWerks
 
-Winter sleds and dog-sled teams for Vintage Story `1.22.8+`, built cleanly on **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`).
+**Winter in Vintage Story is dark, slow and hungry. This mod takes care of slow.**
 
-When deep winter slows travel on foot to a crawl, build a light wooden sled, raise wolf pups by hand into sled dogs, hitch two to eight of them with real rope, and glide across snowfields and frozen lakes faster than you can sprint.
+Feed a wolf pup from your hand until it trusts you. Do that four times. Tie the four to a sled with real rope, hang your bags on the rails, step on the footboards, and leave everybody who is on foot behind.
+
+![Four wolves pull the loaded sled over the snow](docs/media/team.jpg)
+
+In the picture: 237 kilograms of sled, bags and iron, four wolves, 97 blocks in 14 seconds. That is a ride in the running game, with keys and mouse, not a number from a table.
+
+There is no speed setting in here. The wolves pull on ropes. The ropes pull the sled. What you load has its real weight, right where you hung it. Load one side only, and she leans over in the first turn. Leave the big bag loose, brake hard, and it stays behind in the snow with everything in it. Tie a rope over it, and it stays on.
+
+| | |
+|---|---|
+| ![The big bag under its rope, side bags on the rails](docs/media/loaded.jpg) | ![A turn at speed](docs/media/turn.jpg) |
+
+For Vintage Story `1.22.8`. Stands on **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** for the physics and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** for the ropes. You need both.
 
 ## Parts
 
@@ -29,11 +41,19 @@ Wolves bred to generation 2 take the harness too. Every generation up to the ten
 
 ## From Nothing to the First Ride
 
-1. Install Vintage Story `1.22.8`, then put the ZIP files of Atlas Core, RopeWerks and SledWerks into the `Mods` folder. Leave them zipped.
+1. Install Vintage Story `1.22.8`. Download the three ZIP files from [Download](#download). In the game's main menu click **Mod Manager**, then **Open Mods Folder**, and drop them in. Leave them zipped, and start the game again.
 2. Raise two or more wolves as above, and fit each grown one with a **sled harness**.
 3. Place one to three **sled beds** in a row on the snow and a **sled stern** behind them. Sneak + right-click the stern: the blocks are a sled now.
 4. Take a **coil of rope**. Right-click a wolf in harness, and it comes along with you. Lead it to the sled and right-click the front of the sled. Do this for every wolf. The first pair needs 2.8 blocks of rope, every further pair 2.2 blocks more.
 5. Right-click the handlebar to step on. **W** starts the team and steps it up from walk to trot to run, **A** and **D** steer, **Shift** brakes. Right-click again to let go.
+
+## Load It
+
+1. **Side bags.** With the bag in your hand, right-click the bed of a sled that is ready. The bag hangs on the rail of that side.
+2. **The back bag.** The same click, and it lies on the bed. Empty-handed, a right-click opens a bag like any chest.
+3. **Tie it down.** Take a coil of rope. Right-click one rail, walk round the sled, right-click the other rail. The rope goes up and over the bag.
+
+A stronger rope holds a harder knock. What a rope bears depends on what it is made of, and RopeWerks tells you.
 
 ## Core Rules
 
@@ -43,11 +63,15 @@ Wolves bred to generation 2 take the harness too. Every generation up to the ten
 - **Living animals:** Animals consume stamina and hunger when worked hard, and refuse harnesses while young or wild.
 - **Server-first performance:** Full 8-animal team targets `< 1 ms/tick` active and sleeps at rest.
 
-## Dependencies
+## Download
 
-- **Vintage Story** `1.22.8+`
-- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.10+`)
-- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.9+`)
+| File | What it is |
+|---|---|
+| [Atlas Core 0.3.0-rc.11](https://github.com/KennyG1990/vs-atlas-core/releases/tag/v0.3.0-rc.11) | The physics. **Required.** |
+| [RopeWerks 0.1.0-rc.10](https://github.com/KennyG1990/vs-ropewerks/releases/tag/v0.1.0-rc.10) | The ropes. **Required.** |
+| [SledWerks 0.1.0-rc.3](https://github.com/KennyG1990/vs-sledwerks/releases/tag/v0.1.0-rc.3) | This mod |
+
+On a server they go into the server's `Mods` folder, and every player needs them too. These are **release candidates**: tested hard, but not yet by crowds.
 
 ## Build & Verify
 
@@ -56,7 +80,7 @@ python tools/build.py
 python tools/test.py all
 ```
 
-`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `mvp`, `team`, `restart`, `standalone`, and `interop`).
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse.
 
 ## Direction & Tracking
 

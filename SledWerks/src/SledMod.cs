@@ -84,7 +84,7 @@ namespace SledWerks
         public static bool IsSledFeedItem(ItemStack stack)
         {
             string path = stack?.Collectible?.Code?.Path;
-            if (string.IsNullOrEmpty(path)) return false;
+            if (string.IsNullOrEmpty(path) || path.StartsWith("fishing", StringComparison.OrdinalIgnoreCase)) return false;
             return path.Contains("meat", StringComparison.OrdinalIgnoreCase)
                 || path.Contains("poultry", StringComparison.OrdinalIgnoreCase)
                 || path.Contains("fish", StringComparison.OrdinalIgnoreCase)

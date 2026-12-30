@@ -72,8 +72,8 @@ namespace SledWerks
         sealed class Bag { public BlockPos Cell; public bool Big; public Vec3d At, Was, Soft = new(0, -9.81, 0), Felt = new(0, -9.81, 0); public double Kg, Pull; public readonly List<(Guid Rope, double Breaks)> Straps = new(); }
         sealed class Load { public long Version = -1; public readonly List<Bag> Bags = new(); }
 
-        readonly ICoreServerAPI sapi; readonly IAtlasPhysicsApi atlas; readonly Action<Guid, string, object[]> tell; readonly Dictionary<Guid, Load> loads = new();
-        public BagHold(ICoreServerAPI sapi, IAtlasPhysicsApi atlas, Action<Guid, string, object[]> tell) { this.sapi = sapi; this.atlas = atlas; this.tell = tell; }
+        readonly ICoreServerAPI sapi; readonly IAtlasPhysicsApi atlas; readonly Action<Guid, string, object[]> tell; readonly System.Func<Guid, IPlayer> driver; readonly Dictionary<Guid, Load> loads = new();
+        public BagHold(ICoreServerAPI sapi, IAtlasPhysicsApi atlas, Action<Guid, string, object[]> tell, System.Func<Guid, IPlayer> driver) { this.sapi = sapi; this.atlas = atlas; this.tell = tell; this.driver = driver; }
 
         /// <summary>What pulls at a bag right now in newtons, what it holds by itself, and how many ropes are over it. For checks.</summary>
         public IEnumerable<(BlockPos Cell, double Kg, double Pull, double Holds, int Straps)> Look(Guid sled) => loads.TryGetValue(sled, out var l) ? l.Bags.Select(b => (b.Cell, b.Kg, b.Pull, Holds(b), b.Straps.Count)) : Enumerable.Empty<(BlockPos, double, double, double, int)>();
@@ -151,14 +151,16 @@ namespace SledWerks
             var ba = sapi.World.BlockAccessor; string code = sled.GetBlockCode(b.Cell.X, b.Cell.Y, b.Cell.Z); if (code == null || atlas.LivePos(sled.Id, b.Cell.X, b.Cell.Y, b.Cell.Z) is not { } live) return false;
             var lying = sapi.World.GetBlock(new AssetLocation(code.Replace("-on-", "-lying-"))); if (lying == null) return false;
             var push = sled.DirectionToWorld(new Vec3d(b.Felt.X, 0, b.Felt.Z)); double far = Math.Sqrt(push.X * push.X + push.Z * push.Z); if (far > 1e-3) push.Mul(1.2 / far);
-            var from = sled.LocalToWorld(b.At); BlockPos to = null;
+            var from = sled.LocalToWorld(b.At); BlockPos to = null; var who = driver(sled.Id);
+            // On somebody else's land they could not pick it up again.
+            bool Theirs(BlockPos p) => sapi.World.Claims?.Get(p) is not { Length: > 0 } || who != null && sapi.World.Claims.TestAccess(who, p, EnumBlockAccessFlags.BuildOrBreak) == EnumWorldAccessResponse.Granted;
             for (int ring = 0; ring < 3 && to == null; ring++)
                 for (int dy = 1; dy >= -4 && to == null; dy--)
                 {
                     var p = new BlockPos((int)Math.Floor(from.X + push.X * (1 + ring * .7)), (int)Math.Floor(from.Y) + dy, (int)Math.Floor(from.Z + push.Z * (1 + ring * .7)), 0); if (p.Y < 1) break;
-                    if (ba.GetBlock(p).IsReplacableBy(lying) && !ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid() && ba.GetBlock(p.DownCopy()).CanAttachBlockAt(ba, lying, p.DownCopy(), BlockFacing.UP)) to = p;
+                    if (ba.GetBlock(p).IsReplacableBy(lying) && !ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid() && ba.GetBlock(p.DownCopy()).CanAttachBlockAt(ba, lying, p.DownCopy(), BlockFacing.UP) && Theirs(p)) to = p;
                 }
-            if (to == null) return false;          // nowhere to lie, over water for one: then it stays where it is
+            if (to == null) return false;          // nowhere to lie, over water or on somebody else's land: then it stays where it is
             var inside = new TreeAttribute(); if (ba.GetBlockEntity(live) is BlockEntityContainer box) { foreach (var p in sapi.World.AllOnlinePlayers) p.InventoryManager?.CloseInventory(box.Inventory); box.ToTreeAttributes(inside); }
             if (!sled.SetBlock(b.Cell.X, b.Cell.Y, b.Cell.Z, null)) return false;
             ba.SetBlock(lying.Id, to); inside.SetInt("posx", to.X); inside.SetInt("posy", to.Y); inside.SetInt("posz", to.Z); inside.SetInt("forBlockId", lying.Id);
