@@ -1828,13 +1828,14 @@ namespace SledWerks
                 ent.Pos.Yaw = faceYaw;
 
                 double laneOffset = link.GangRow >= 0 ? link.GangSide * 0.72 : (liveCount >= 2 ? (idx - (liveCount - 1) * 0.5) * 1.35 : 0.0);
+                bool overtakes = false;
                 // Behind one that belongs behind it, it swings out and overtakes. Else it would trot after that one for good, and its rope would never be tight.
                 if (link.GangRow > 0 && dxH * dirX + dzH * dirZ < Math.Min(RowLength(link.GangRow), r.Full) - 1.2)
                     foreach (var o in team.Traces)
                     {
                         if (o.GangSide != link.GangSide || o.GangRow >= link.GangRow || sapi.World.GetEntityById(o.EntityId) is not { } mate) continue;
                         double before = (mate.Pos.X - animX) * dirX + (mate.Pos.Z - animZ) * dirZ;
-                        if (before > -1.0 && before < 2.4) { laneOffset = link.GangSide * 1.9; break; }
+                        if (before > -1.0 && before < 2.4) { laneOffset = link.GangSide * 1.9; overtakes = true; break; }
                     }
                 double refX = link.GangRow >= 0 ? pBody.X : body.Position.X;
                 double refZ = link.GangRow >= 0 ? pBody.Z : body.Position.Z;
@@ -1883,6 +1884,13 @@ namespace SledWerks
                     if (r.Length > place + 0.05 && dist + since < r.Length - 0.1 && (r.Spec?.Kind != GanglineKind || r.Length > place + 1.45)) hands?.DrawIn(r.Id, Math.Max(place, dist + since + 0.05));
                     // They wait for the one that has to get past, but not right before a sled that comes on behind them: then they keep their places and let the ropes hang.
                     if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - 0.6 - ahead, 0.0, 1.5) : 0.8);
+                }
+                // One that is far behind its place catches up, also at full speed: its rope hangs, so it has nothing to pull.
+                double missing = link.GangRow >= 0 ? Math.Min(RowLength(link.GangRow), r.Full) - (dxH * dirX + dzH * dirZ + since) : 0.0;
+                if (overtakes || missing > 0.8 && !slides && !outrun)
+                {
+                    RunFree(Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (overtakes ? 2.0 : Math.Min(2.0, missing * 1.5)), latV, slides || outrun ? 0.0 : maxPullN);
+                    continue;
                 }
                 // Told to halt or to go slower, or tired: no team stops dead in front of a sled that still slides. It runs on before it, on a slack rope, and slows down as the sled does.
                 if (slides || outrun)
