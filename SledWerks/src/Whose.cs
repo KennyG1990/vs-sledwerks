@@ -10,7 +10,7 @@ namespace SledWerks
     /// <summary>
     /// Who may handle the harness on an animal: whoever put it on, their group, the owner of the animal, and anybody in creative mode. Everybody when nobody's name is on it, or when the animal has no owner and whoever put it on has not been here for a month.
     /// A group counts as it is now: whoever joins later is a friend, and whoever has left is none. One that is open to everybody makes no friends. The groups that were written down with the harness only speak for somebody this server knows nothing about.
-    /// Horizons &amp; Hulls goes by the same rule and the same names. RopeWerks does too when it ties a coil, from the version after 0.1.0-rc.10 on, except for the month: then the harness is taken off first and put on anew.
+    /// Horizons &amp; Hulls goes by the same rule and the same names. RopeWerks does too when it ties a coil or rolls it up, from 0.1.0-rc.12 on, except for the month: then the harness is taken off first and put on anew.
     /// </summary>
     static class Whose
     {

@@ -1081,6 +1081,10 @@ namespace SledWerks
             plan = plan.Select(item => (item.To.AddCopy(shift.X, shift.Y, shift.Z), item.Block, item.Data)).ToList();
             if (by != null && plan.Any(item => !sapi.World.Claims.TryAccess(by, item.To, EnumBlockAccessFlags.BuildOrBreak))) return false;
 
+            // It has to stand on the world's own ground. The deck of a ship bears it as well, but the ship sails on, and the sled with all its bags would stay behind in the air.
+            int low = plan.Min(item => item.To.Y);
+            if (!plan.Any(item => item.To.Y == low && item.Block is not BlockSledBag && ba.GetBlock(probe.Set(item.To.X, low - 1, item.To.Z)) is { } under && !under.IsLiquid() && under.GetCollisionBoxes(ba, probe) is { Length: > 0 })) { Tell(by, "sled-land-first"); return false; }
+
             // Validate & pull any staked snow hook BEFORE mutating team state or world blocks (prevents land-claim bypass).
             if (body.Tags.TryGetValue(SnowHookTag, out var hookIdStr) && Guid.TryParse(hookIdStr, out var hookId) && atlas.GetRope(hookId) != null)
             {
