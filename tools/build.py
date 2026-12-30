@@ -1,5 +1,6 @@
 """Compile Atlas Core, RopeWerks, and SledWerks from main, and package clean standalone ZIPs into run/dist.
-Zero .cs source files and zero vs-live references enter the release archives, and no folder of the computer they were built on."""
+Zero .cs source files and zero vs-live references enter the release archives, and no folder of the computer they were built on.
+ATLAS_CORE and ROPEWERKS name their sources. ATLAS_CORE_ZIP and ROPEWERKS_ZIP name a finished ZIP instead: it is taken as it is, as a player has it, and only SledWerks is compiled."""
 import atexit, hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
@@ -78,6 +79,22 @@ def compile_mod(name, src, refs, root, strict=False):
     return dll
 
 
+def finished(name, to):
+    """The finished ZIP of another mod, if one is named: it goes to the others as it is, and its DLL is what the rest is compiled against."""
+    zip_path = os.environ.get({"AtlasCore": "ATLAS_CORE_ZIP", "RopeWerks": "ROPEWERKS_ZIP"}[name])
+    if not zip_path:
+        return None
+    with zipfile.ZipFile(zip_path) as z:
+        if z.testzip():
+            sys.exit(f"{Path(zip_path).name} is damaged")
+        info, dll = json.loads(z.read("modinfo.json").decode("utf-8-sig")), OUT / name / f"{name}.dll"
+        dll.parent.mkdir(parents=True, exist_ok=True)
+        dll.write_bytes(z.read(dll.name))
+    shutil.copyfile(zip_path, DIST / to)
+    print(f"TAKEN {info['modid']} {info['version']} as it is, sha256 {hashlib.sha256((DIST / to).read_bytes()).hexdigest()}", flush=True)
+    return dll
+
+
 def names_a_folder(data):
     """Whether a file names a folder of this computer. The compiler writes where the symbols lie into a DLL, and with that the name of the account."""
     low = data.lower()
@@ -116,7 +133,8 @@ if "SLED_RUN_TEMP" not in os.environ:
     os.environ["TEMP"] = os.environ["TMP"] = aside
     atexit.register(shutil.rmtree, aside, ignore_errors=True)
 
-atlas_dll = compile_mod(
+atlas_zip, ropes_zip = finished("AtlasCore", "atlasphysics.zip"), finished("RopeWerks", "ropewerks.zip")
+atlas_dll = atlas_zip or compile_mod(
     "AtlasCore",
     ATLAS_WT / "src",
     GAME[:2] + [GAME[3], G / "VintagestoryLib.dll", G / "Mods/VSEssentials.dll", HARMONY]
@@ -124,12 +142,14 @@ atlas_dll = compile_mod(
     ATLAS_WT,
 )
 
-ropes_dll = compile_mod("RopeWerks", ROPEWERKS / "src", GAME + [atlas_dll], ROPEWERKS)
+ropes_dll = ropes_zip or compile_mod("RopeWerks", ROPEWERKS / "src", GAME + [G / "Mods/VSEssentials.dll", atlas_dll], ROPEWERKS)
 sled_dll = compile_mod("SledWerks", MOD / "src", GAME + [G / "Mods/VSEssentials.dll", HARMONY, atlas_dll, ropes_dll], MOD, strict=True)
 
 ver_str = json.loads((MOD / "modinfo.json").read_text("utf-8"))["version"]
-pack(DIST / "atlasphysics.zip", ATLAS_WT, atlas_dll, ATLAS_WT.parent / "LICENSE")
-pack(DIST / "ropewerks.zip", ROPEWERKS, ropes_dll, ROPEWERKS.parent / "LICENSE")
+if not atlas_zip:
+    pack(DIST / "atlasphysics.zip", ATLAS_WT, atlas_dll, ATLAS_WT.parent / "LICENSE")
+if not ropes_zip:
+    pack(DIST / "ropewerks.zip", ROPEWERKS, ropes_dll, ROPEWERKS.parent / "LICENSE")
 pack(DIST / "sledwerks.zip", MOD, sled_dll, REPO / "LICENSE")
 pack(DIST / f"SledWerks_{ver_str}.zip", MOD, sled_dll, REPO / "LICENSE")
 
