@@ -1978,9 +1978,9 @@ namespace SledWerks
                     if (r.Length < place - 0.05 && dist + since > r.Length - 0.4) hands?.DrawIn(r.Id, Math.Min(place, r.Length + 0.8));
                     // They wait for the one that has to get past, but not right before a sled that comes on behind them: then they keep their places and let the ropes hang.
                     if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - 0.6 - ahead, 0.0, 1.5) : 0.8);
-                    // One that comes round the sled is past its place before its rope is in, and a tight rope does not come in. So it gives way for a moment. If the rope is caught somewhere that ends, and it pulls at the length it has.
+                    // One that comes round the sled is past its place before its rope is in, and a tight rope does not come in. So it gives way until no more than a tenth of a block is too much. A whole block takes two seconds. If the rope is caught somewhere that ends after three, and it pulls at the length it has.
                     if (r.Length <= place + 0.1) link.GaveWay = 0;
-                    else if (!team.LiningOut && r.Spec?.Kind != GanglineKind && ahead > place - 0.3 && link.GaveWay < 2.0)
+                    else if (!team.LiningOut && r.Spec?.Kind != GanglineKind && ahead > place - 0.3 && link.GaveWay < 3.0)
                     {
                         link.GaveWay += dt;
                         RunFree(Math.Max(0.0, vBodyAlong - 0.8), latV, 0.0);
