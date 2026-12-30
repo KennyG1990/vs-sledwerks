@@ -1657,7 +1657,7 @@ namespace SledWerks
             // where the bow looks: in a turn the team is already heading elsewhere
             double headX = Math.Cos(team.HeadingRad), headZ = Math.Sin(team.HeadingRad);
             if (body.Tags.TryGetValue(SledBowTag, out var front) && BlockFacing.FromCode(front) is { } to && body.DirectionToWorld(new Vec3d(to.Normali.X, 0, to.Normali.Z)) is { } look && look.X * look.X + look.Z * look.Z is > 1e-4 and var len2) { double len = Math.Sqrt(len2); headX = look.X / len; headZ = look.Z / len; }
-            double leadX = 0, leadY = 0, leadZ = 0;
+            double leadX = 0, leadY = 0, leadZ = 0; Vec3d bowKnot = null;
             for (int i = team.Traces.Count - 1; i >= 0; i--)
             {
                 var link = team.Traces[i];
@@ -1678,6 +1678,7 @@ namespace SledWerks
                     var knot = body.LocalToWorld((link.EntityIsA ? r.B : r.A).At); double ox = ent.Pos.X - knot.X, oz = ent.Pos.Z - knot.Z;
                     if (ox * headX + oz * headZ < 0.3 - team.Long && Math.Abs(oz * headX - ox * headZ) < team.HalfWidth + 0.4) stuck = true;
                 }
+                bowKnot ??= body.LocalToWorld((link.EntityIsA ? r.B : r.A).At);
                 if (link.Spec.TurnRadius > minTurnRadius) minTurnRadius = link.Spec.TurnRadius;
                 if (link.Spec.MinGapWidth > needWidth) needWidth = link.Spec.MinGapWidth;
                 if (link.GangRow > maxRow)
@@ -1710,6 +1711,9 @@ namespace SledWerks
             {
                 double vTurn = GameMath.Clamp(horizSpeed, 0.9, 4.8);
                 double maxOmega = (vTurn / Math.Max(1.8, effTurnRadius)) * obey;
+                // The leaders have the longest way round. The heading waits for them, else they end up beside the sled in a long turn.
+                double lag = -team.SteerDir * WrapRad(team.HeadingRad - Math.Atan2(leadZ - bowKnot.Z, leadX - bowKnot.X));
+                maxOmega *= GameMath.Clamp((1.0 - lag) / 0.4, 0.0, 1.0);
                 double cand = WrapRad(team.HeadingRad - team.SteerDir * maxOmega * dt);
                 if (IsPathTooNarrow(ba, leadX, leadY, leadZ, cand, needWidth) && !IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth))
                     team.BlockedGap = true;

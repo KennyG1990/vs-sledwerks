@@ -969,11 +969,14 @@ namespace SledRobot
             double Front(int n, EntityAgent q) => crews[n].Sled.WorldToLocal(q.Pos.XYZ).X - 3; yield return 0.3; Stand(); for (int n = 0; n < 3; n++) { sleds.UseHandlebarAboard(men[n].Player, crews[n].Sled, cell, false); for (int k = 0; k < 3; k++) sleds.HandleInput(men[n].Player, new SledInputPacket { PaceStep = 1 }); }
             for (int i = 0; i < 200 && crews.Any(c => Along(c.Sled) < 7); i++) { Stand(); yield return 0.05; }
             var speed = crews.Select(c => Along(c.Sled)).ToArray(); var most = new double[3]; var round = new double[] { -1, -1, -1 }; double stood = -1; var third = atlas.GetRope(crews[2].Team.Traces.First(l => l.EntityId == crews[2].Wolves[0].EntityId).RopeId); atlas.SetRopeLength(third.Id, 3.5, 3.5); bool told = false;
-            foreach (var c in crews) { var at = c.Sled.LocalToWorld(new Vec3d(-0.8, 0, 1.4)); c.Wolves[0].Pos.SetPos(at.X, ty + 1.05, at.Z); c.Wolves[0].Pos.Motion.Set(0, 0, 0); }
+            void Fall() { foreach (var c in crews) { var at = c.Sled.LocalToWorld(new Vec3d(-0.8, 0, 1.4)); c.Wolves[0].Pos.SetPos(at.X, ty + 1.05, at.Z); c.Wolves[0].Pos.Motion.Set(0, 0, 0); } } Fall(); int again = 0;
             long was = sapi.World.ElapsedMilliseconds; double slowest = 0;
             for (int i = 0; i < 400; i++)
             {
-                Stand(); yield return 0.05; double tick = (sapi.World.ElapsedMilliseconds - was) / 1000.0; was = sapi.World.ElapsedMilliseconds; slowest = Math.Max(slowest, tick);
+                Stand(); yield return 0.05; double tick = (sapi.World.ElapsedMilliseconds - was) / 1000.0; was = sapi.World.ElapsedMilliseconds;
+                // a slow tick right after the fall throws the wolf anywhere, also through the sled: then it does not count, and all three fall once more
+                if (tick > .15 && i < 30 && again < 6 && stood < 0) { again++; Fall(); i = -1; (round[0], round[1], round[2]) = (-1, -1, -1); slowest = 0; continue; }
+                slowest = Math.Max(slowest, tick);
                 if (i < 160 && i % 5 == 0) for (int n = 0; n < 3; n++) if (n == 0 || i % 20 == 0) sapi.Logger.Notification("[sledtest]   behind {0} {1:0.00} (tick {2:0.00}): {3:0.0} b/s, foot {4:0} N, {5}", n, i * .05, tick, Along(crews[n].Sled), crews[n].Team.FootN, string.Join(" | ", crews[n].Wolves.Select(q => { var at = crews[n].Sled.WorldToLocal(q.Pos.XYZ); var r = atlas.GetRope(crews[n].Team.Traces.First(l => l.EntityId == q.EntityId).RopeId); return FormattableString.Invariant($"{at.X - 3:0.0}/{at.Z - 1.5:0.0} v{q.Pos.Motion.X * 60:0.0} rope {r.Length:0.0} {r.Tension:0}N"); })));
                 for (int n = 0; n < 3; n++) { most[n] = Math.Max(most[n], Along(crews[n].Sled)); if (round[n] < 0 && Front(n, crews[n].Wolves[0]) > 1 && Along(crews[n].Sled) > 5) round[n] = (i + 1) * 0.05; }
                 told |= (bool)crews[2].Team.GetType().GetField("ToldStuck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(crews[2].Team);
@@ -1000,7 +1003,7 @@ namespace SledRobot
                 if (quiet >= 20) foreach (var q in big.Wolves) { var at = big.Sled.WorldToLocal(q.Pos.XYZ); if (at.Z > 0 && at.Z < 3) near8 = Math.Min(near8, at.X - 3); }
                 if (i % 20 == 0) Trace(big.Sled, big.Wolves, $"circle {turned * GameMath.RAD2DEG:0} deg");
             }
-            Check("a full circle at speed with eight: nobody counts as fallen behind, and nobody drags a foot", into > 6.5 && Math.Abs(turned) >= Math.PI * 2 && slowestRun > 3.5 && lines <= n8 / 20 && foot <= n8 / 20 && near8 > 0.3 && big.Team.Traces.Count == 8 && big.Wolves.All(q => Hale(q) > 14.9), $"from {into:0.0} blocks/s, round in {secs:0.0} s, {slowestRun:0.0} at the lowest, waiting for one {lines} of {n8} ticks, a foot down {foot}, nearest wolf {near8:0.0} before the bow");
+            Check("a full circle at speed with eight: nobody counts as fallen behind, and nobody drags a foot", into > 6.5 && Math.Abs(turned) >= Math.PI * 2 && secs < 18 && slowestRun > 3.5 && lines <= n8 / 20 && foot <= n8 / 20 && near8 > 0.3 && big.Team.Traces.Count == 8 && big.Wolves.All(q => Hale(q) > 14.9), $"from {into:0.0} blocks/s, round in {secs:0.0} s, {slowestRun:0.0} at the lowest, waiting for one {lines} of {n8} ticks, a foot down {foot}, nearest wolf {near8:0.0} before the bow");
             sleds.HandleInput(one.Player, new SledInputPacket { LetGo = true }); Despawn(big.Wolves); ClearWorld(); yield return 0.2;
         }
 
