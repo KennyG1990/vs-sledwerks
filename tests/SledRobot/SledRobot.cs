@@ -62,7 +62,7 @@ namespace SledRobot
             EntityPlayer IPlayer.Entity => who.Body;
             IPlayerInventoryManager IPlayer.InventoryManager => bag;
             IWorldPlayerData IPlayer.WorldData => world;
-            PlayerGroupMembership[] IPlayer.Groups => Array.Empty<PlayerGroupMembership>();
+            PlayerGroupMembership[] IPlayer.Groups => who.Group == 0 ? Array.Empty<PlayerGroupMembership>() : new[] { new PlayerGroupMembership { GroupUid = who.Group } };
             void IServerPlayer.SendIngameError(string code, string message, params object[] with) => who.Told.Add(code);
         }
 
@@ -72,6 +72,8 @@ namespace SledRobot
             public EntityPlayer Body;
             public InventoryGeneric Bar;
             public readonly List<string> Told = new();
+            /// <summary>The one group this player is in, or 0 for none.</summary>
+            public int Group;
             public ItemSlot Slot => Bar[0];
         }
 
@@ -1069,13 +1071,17 @@ namespace SledRobot
 
             // the game's five minutes in the dark, for a wild wolf, one in harness and a pup that has eaten once
             {
-                void Box(int x, int z) { for (int dx = 0; dx < 4; dx++) for (int dz = 0; dz < 4; dz++) for (int y = 1; y <= 3; y++) if (dx is 0 or 3 || dz is 0 or 3 || y == 3) ba.SetBlock(rock, new BlockPos(x + dx, ty + y, z + dz, 0)); }
+                // The boxes are built without working out the light anew, and what is inside is made dark by hand each time it is looked at. Worked out by the game it took longer than the check, or came in again from the ground, and started the five minutes anew
+                var quiet = sapi.World.GetBlockAccessorBulkUpdate(true, false); void Box(int x, int z) { for (int dx = 0; dx < 4; dx++) for (int dz = 0; dz < 4; dz++) for (int y = 1; y <= 3; y++) if (dx is 0 or 3 || dz is 0 or 3 || y == 3) quiet.SetBlock(rock, new BlockPos(x + dx, ty + y, z + dz, 0)); quiet.Commit(); }
+                void Darken(int x, int z) { for (int dx = 0; dx < 4; dx++) for (int dz = 0; dz < 4; dz++) for (int y = 0; y <= 3; y++) { var q = new BlockPos(x + dx, ty + y, z + dz, 0); if (ba.GetChunkAtBlockPos(q) is not { } chunk) continue; chunk.Unpack(); chunk.Lighting.SetSunlight((q.Y % 32 * 32 + q.Z % 32) * 32 + q.X % 32, 0); } }
                 var all = new List<EntityAgent>(); int bz = (int)Lane(1); foreach (var (code, n) in new[] { ("adult", 0), ("adult", 1), ("baby", 2) }) { Box(x0 + 6 + n * 6, bz); all.Add(SpawnAnimal($"game:wolf-eurasian-{code}-male", x0 + 8 + n * 6, ty + 1.05, bz + 2, n == 1 ? 2 : 0)); }
                 var keeper = Person("keeper", 995301); keeper.Slot.Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:redmeat-raw")), 1); bool worn = sleds.TryHarness(null, all[1], null), fed = sleds.FeedAnimal(keeper.Player, all[2], keeper.Slot);
-                int Light(Entity e) => ba.GetLightLevel(e.Pos.AsBlockPos, EnumLightLevelType.MaxLight); for (double s = 0; s < 12 && all.Any(e => Light(e) >= 8); s += .2) yield return .2; string light = string.Join("/", all.Select(Light));
+                int Light(Entity e) => ba.GetLightLevel(e.Pos.AsBlockPos, EnumLightLevelType.MaxLight); void Night() { for (int k = 0; k < 3; k++) Darken(x0 + 6 + k * 6, bz); } for (double s = 0; s < 1; s += .1) { Night(); yield return .1; } string light = string.Join("/", all.Select(Light));
                 string Says(Entity e) { var s = new System.Text.StringBuilder(); e.GetBehavior<EntityBehaviorDespawn>().GetInfoText(s); return s.ToString().Trim(); } string warned = string.Join("|", all.Select(e => Says(e) == "" ? "-" : "dark"));
-                var beat = Feel(all[0]); var gone = all[0].GetBehavior<EntityBehaviorDespawn>(); string clock = ""; foreach (var e in all) e.GetBehavior<EntityBehaviorDespawn>().DeathTime = 400; for (double s = 0; s < 9; s += .1) { foreach (var e in all) e.NearestPlayerDistance = 99; if ((int)(s * 10 + .5) % 15 == 0) clock += FormattableString.Invariant($" {gone.DeathTime:0}/{Light(all[0])}"); yield return .1; }
-                Check("in the dark a wild wolf vanishes, one in harness and a pup fed by hand stay", worn && fed && !all[0].Alive && all[1].Alive && all[2].Alive && warned == "dark|-|-", $"light {light}; wild one there {all[0].Alive}, in harness {all[1].Alive}, fed pup {all[2].Alive}; the game warns of the dark at: {warned}; the wild one had {beat.Beats} ticks, vanishes after {gone.DespawnSeconds:0} s in the dark, seconds and light:{clock}"); Despawn(all);
+                var beat = Feel(all[0]); var gone = all[0].GetBehavior<EntityBehaviorDespawn>(); string clock = ""; var home = all.Select(e => e.Pos.XYZ).ToArray(); int strayed = 0, lit = 0; foreach (var e in all) e.GetBehavior<EntityBehaviorDespawn>().DeathTime = 400;
+                // All three are held in their boxes, and light that comes in all the same starts the five minutes again, for those that stay as for the one that goes
+                for (double s = 0; s < 9 || s < 18 && all[0].Alive; s += .1) { Night(); for (int k = 0; k < 3; k++) if (all[k].Alive) { var e = all[k]; e.NearestPlayerDistance = 99; if (e.Pos.DistanceTo(home[k]) > .8) { strayed++; e.Pos.SetPos(home[k]); e.Pos.Motion.Set(0, 0, 0); } if (Light(e) >= 8) lit++; else if (e.GetBehavior<EntityBehaviorDespawn>() is { DeathTime: < 300 } again) again.DeathTime = 400; } if ((int)(s * 10 + .5) % 15 == 0) clock += FormattableString.Invariant($" {gone.DeathTime:0}/{Light(all[0])}") + (Light(all[0]) >= 8 ? FormattableString.Invariant($" at {all[0].Pos.X - home[0].X:0.0}/{all[0].Pos.Y - home[0].Y:0.0}/{all[0].Pos.Z - home[0].Z:0.0}") : ""); yield return .1; }
+                Check("in the dark a wild wolf vanishes, one in harness and a pup fed by hand stay", worn && fed && !all[0].Alive && all[1].Alive && all[2].Alive && warned == "dark|-|-", $"light {light}; wild one there {all[0].Alive}, in harness {all[1].Alive}, fed pup {all[2].Alive}; the game warns of the dark at: {warned}; put back into a box {strayed} times, in the light {lit} times; the wild one had {beat.Beats} ticks, vanishes after {gone.DespawnSeconds:0} s in the dark, seconds and light:{clock}"); Despawn(all);
             }
 
             // a pup on the game's own rope grows up, and one that runs free
@@ -1099,7 +1105,8 @@ namespace SledRobot
                 void Grip(Somebody p, bool sneak = false) => sleds.UseHandlebarAboard(p.Player, sled, bar, sneak); string Drives() => sleds.GetTeam(sled.Id)?.DriverUid; bool Bag(Somebody p) => SledModSystem.MayUse(sapi.World, p.Player, atlas.LivePos(sled.Id, bag.X, bag.Y, bag.Z)); void Let(Somebody p) => sleds.HandleInput(p.Player, new SledInputPacket { LetGo = true });
 
                 Grip(guest); bool took = Drives() == guest.Player.PlayerUID; Grip(thief, true); yield return .3; bool whole = atlas.GetBody(sled.Id) != null && Drives() == guest.Player.PlayerUID && thief.Told.Contains("sledwerks-sled-taken"); Let(guest); bool open = Bag(thief) && Bag(landlord);
-                Check("nobody turns a sled into blocks under whoever drives it", took && whole, $"driver {took}, the sled is still there and driven {whole}"); Grip(friend); bool lent = Drives() == friend.Player.PlayerUID; Let(friend);
+                Check("nobody turns a sled into blocks under whoever drives it", took && whole, $"driver {took}, the sled is still there and driven {whole}"); // whoever has borrowed it drives it with a wolf of their own: the bar of an empty sled makes nobody its driver
+                var loan = SpawnAnimal("game:wolf-eurasian-adult-male", sx + 5, y + .05, sz + .5, 2); sleds.TryHarness(friend.Player, loan, null); var rein = sleds.HitchGangline(friend.Player, loan, sled, null); Grip(friend); bool lent = rein != null && Drives() == friend.Player.PlayerUID && sled.Tags.GetValueOrDefault(SledTeamSystem.DrivenByTag) == friend.Player.PlayerUID; Let(friend); if (rein != null) atlas.RemoveRope(rein.Id); Despawn(new[] { loan });
 
                 var claim = new LandClaim { OwnedByPlayerUid = landlord.Player.PlayerUID, LastKnownOwnerName = "landlord", ProtectionLevel = 1 }; claim.AddArea(new Cuboidi(sx - 8, 0, sz - 5, sx + 14, 255, sz + 5)); sapi.World.Claims.Add(claim); bool shut, back, theirs, no;
                 try { shut = !Bag(thief); Grip(thief); no = Drives() == null; Grip(thief, true); no &= atlas.GetBody(sled.Id) != null; back = Bag(guest) && Bag(friend); Grip(guest); back &= Drives() == guest.Player.PlayerUID; Let(guest); theirs = Bag(landlord); Grip(landlord); theirs &= Drives() == landlord.Player.PlayerUID; Let(landlord); }
@@ -1118,6 +1125,120 @@ namespace SledRobot
                 var t = Team("snaps", x0 + 14, ty, Lane(5), 2); yield return .3; var ground = new BlockPos(x0 + 9, ty, (int)Math.Floor(t.Sled.Position.Z), 0); var line = sleds.StakeSnowHook(null, null, ground, explicitBody: t.Sled); yield return .5; bool set = line != null && t.Team.SnowHooked; var parts = line == null ? null : atlas.PartRope(line.Id, line.Length / 2); yield return 2;
                 int near = Lying("sledwerks:snowhook", ground.ToVec3d().Add(.5, 1, .5), 2), hooks = Lying("sledwerks:snowhook", ground.ToVec3d(), 20), lines = atlas.Ropes.Count(r => r.Spec?.Kind == SledTeamSystem.SnowHookKind);
                 Check("a snow hook whose line snaps is one hook, and lies where it was staked", set && parts != null && hooks == 1 && near == 1 && lines == 0 && !t.Team.SnowHooked, $"staked {set}, snapped {parts != null}, {hooks} hooks on the ground, {near} of them at its place, {lines} pieces of line left, still hooked {t.Team.SnowHooked}"); Despawn(t.Wolves);
+            }
+
+            // whose harness it is, on open land where no claim helps
+            {
+                var sled = MakeSled("whose", new Vec3d(x0 + 14, ty + 2, Lane(6))); var wolf = SpawnAnimal("game:wolf-eurasian-adult-male", x0 + 19, ty + 1.05, Lane(6), 2); yield return .3;
+                var own = Person("whose-owner", 995401); var other = Person("whose-stranger", 995402); var w = wolf.WatchedAttributes; var bridle = Bridle;
+                bool Worn() => w.GetBool(SledTeamSystem.AttrHarnessed);
+                bool On(Somebody p) => sleds.TryHarness(p.Player, wolf, null);
+                bool Off(Somebody p) { foreach (var s in p.Bar) s.Itemstack = null; return sleds.Unharness(p.Player, wolf); }
+                string Got(Somebody p) => p.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack.Collectible.Code.ToString() ?? "nothing";
+                void Again(Somebody p, int group = 0) { if (Worn()) sleds.Unharness(null, wolf); p.Group = group; On(p); }
+
+                Again(own); bool taken = Off(other), carted = sleds.HitchGangline(other.Player, wolf, sled, bridle) != null; int told = other.Told.Count(c => c == "sledwerks-harness-not-yours");
+                bool hitched = sleds.HitchGangline(own.Player, wolf, sled, bridle) != null, loosed = sleds.UnhitchGangline(other.Player, wolf), let = sleds.UnhitchGangline(own.Player, wolf), mine = Off(own);
+                Check("a stranger neither takes a harness off nor hitches the wolf nor lets it go, whoever put it on does all three", !taken && !carted && told == 2 && hitched && !loosed && let && mine && Got(own) == "sledwerks:sledharness" && !w.HasAttribute("atlasHarnessGroups"), $"stranger: takes it off {taken}, hitches {carted}, lets go {loosed}, told {told} times. Owner: hitches {hitched}, lets go {let}, takes it off {mine} and gets {Got(own)}");
+
+                Again(own, 7); other.Group = 9; bool wrong = Off(other); other.Group = 7; bool friend = Off(other);
+                // before the owner has a record on this server, nobody can say that they are gone
+                other.Group = 0; Again(own); bool unknown = Off(other);
+                var record = (IServerPlayerData)sapi.PlayerData.GetType().GetMethod("GetOrCreateServerPlayerData").Invoke(sapi.PlayerData, new object[] { own.Player.PlayerUID, "whose-owner" });
+                void Seen(double daysAgo) { var at = DateTime.UtcNow.AddDays(-daysAgo); record.LastJoinDate = at.ToShortDateString() + " " + at.ToShortTimeString(); }          // the way the game writes it
+                void Joined(bool yes) { if (yes) record.PlayerGroupMemberships[7] = new PlayerGroupMembership { GroupUid = 7 }; else record.PlayerGroupMemberships.Remove(7); }
+                Seen(1); Again(own); Joined(true); other.Group = 9; bool lateWrong = Off(other); other.Group = 7; bool late = Off(other); Again(own, 7); Joined(false); bool gone = Off(other);
+                Again(own); w.RemoveAttribute("atlasHarnessGroups"); Joined(true); other.Group = 9; bool oldWrong = Off(other); other.Group = 7; bool oldFriend = Off(other); Joined(false); other.Group = 0;
+                Check("somebody of the same group takes a harness off, also one from before groups were written down", !wrong && friend && !oldWrong && oldFriend, $"another group {wrong}, the same {friend}; without the note: another group {oldWrong}, the same {oldFriend}");
+                Check("groups count as they are now: whoever puts a harness on and joins later has friends, and whoever leaves has none", !lateWrong && late && !gone, $"joined later: another group {lateWrong}, the same {late}; left since then {gone}");
+
+                void Belongs(string uid) { if (uid == null) w.RemoveAttribute("ownedby"); else { var tree = new Vintagestory.API.Datastructures.TreeAttribute(); tree.SetString("uid", uid); w["ownedby"] = tree; } }
+                Again(own); Seen(29); bool lately = Off(other); Seen(31); Belongs("somebody-else"); bool owned = Off(other); Belongs(null); bool forgotten = Off(other);
+                Check("a harness is anybody's when whoever put it on has not been here for a month, but not on an animal that has an owner", !unknown && !lately && !owned && forgotten, $"never seen {unknown}, 29 days {lately}, 31 days {forgotten}, 31 days on somebody's animal {owned}");
+
+                Seen(0); Again(other); Belongs(own.Player.PlayerUID); bool ownersWord = Off(own), strangers = On(other); Belongs(null);
+                Check("the owner of an animal takes off a stranger's harness, and a stranger puts none on it", ownersWord && !strangers && other.Told.Contains("sledwerks-animal-not-yours"), $"owner takes it off {ownersWord}, stranger puts one on {strangers}");
+
+                // any item that is there and not ours stands for the harness of another mod, and one that is not there for a mod that is gone
+                Again(own); w.SetString(SledTeamSystem.AttrHarnessItem, "game:stick"); bool foreign = Off(own), still = Worn() && w.GetString(SledTeamSystem.AttrHarnessItem) == "game:stick"; w.SetString(SledTeamSystem.AttrHarnessItem, "amodthatisgone:harness"); bool goneStranger = Off(other), goneOwner = Off(own);
+                Check("a harness of another mod stays on, and one whose mod is gone comes off", !foreign && still && !goneStranger && goneOwner && Got(own) == "sledwerks:sledharness", $"of another mod: comes off {foreign}, unchanged {still}. Of a mod that is gone: for a stranger {goneStranger}, for whoever put it on {goneOwner}, who gets {Got(own)}");
+
+                // in a town that is somebody else's: whoever drives through sees to their own animals before their own sled, and to nothing else
+                void Readied(Somebody p) => sled.SetTag(SledTeamSystem.ReadiedByTag, p?.Player.PlayerUID);
+                Again(own, 7); Joined(true); other.Group = 7; var town = new LandClaim { OwnedByPlayerUid = "somebody-else", LastKnownOwnerName = "town", ProtectionLevel = 1 }; town.AddArea(new Cuboidi(x0 + 4, 0, (int)Lane(6) - 8, x0 + 34, 255, (int)Lane(6) + 8)); sapi.World.Claims.Add(town); bool guestOff, guestHitch, townsSled, ownHitch, ownLet, ownOff;
+                try
+                {
+                    Readied(own); guestOff = Off(other); guestHitch = sleds.HitchGangline(other.Player, wolf, sled, bridle) != null; Readied(null); townsSled = sleds.HitchGangline(own.Player, wolf, sled, bridle) != null;
+                    Readied(own); ownHitch = sleds.HitchGangline(own.Player, wolf, sled, bridle) != null; ownLet = sleds.UnhitchGangline(own.Player, wolf); ownOff = Off(own);
+                }
+                finally { sapi.World.Claims.Remove(town); Readied(null); }
+                Again(own, 7); bool openLand = Off(other); Joined(false); other.Group = 0;
+                Check("in somebody else's town a guest hitches, lets go and unharnesses their own animal before their own sled, and nobody else does", ownHitch && ownLet && ownOff && !townsSled && !guestOff && !guestHitch && openLand, $"own: hitches {ownHitch}, lets go {ownLet}, takes it off {ownOff}, hitches it to a sled of the town {townsSled}. A friend there: takes it off {guestOff}, hitches it {guestHitch}, and on open land takes it off {openLand}");
+
+                // the same at the bar, and for whoever hitches one more to a team that is already there
+                var cell = Bar; var second = SpawnAnimal("game:wolf-eurasian-adult-male", x0 + 19, ty + 1.05, Lane(6) + 1.5, 2);
+                bool Drives(Somebody p)
+                {
+                    p.Body.Pos.SetPos(sled.LocalToWorld(AtBar)); sleds.UseHandlebarAboard(p.Player, sled, cell, false); bool has = sleds.GetTeam(sled.Id)?.DriverUid == p.Player.PlayerUID;
+                    if (has) sleds.UseHandlebarAboard(p.Player, sled, cell, false); return has;
+                }
+                void Clear() { sleds.UnhitchGangline(null, wolf); sleds.UnhitchGangline(null, second); if (second.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) sleds.Unharness(null, second); }
+                Seen(0); other.Group = 0; other.Told.Clear(); Again(own); bool empty = Drives(other); sleds.HitchGangline(own.Player, wolf, sled, bridle); bool drives = Drives(other); int toldBar = other.Told.Count(c => c == "sledwerks-team-not-yours");
+                sleds.TryHarness(other.Player, second, null); bool joins = sleds.HitchGangline(other.Player, second, sled, bridle) != null; bool ownDrives = Drives(own) && Drives(own);
+                Check("a stranger drives an empty sled, but not somebody else's team, and hitches no wolf into it", empty && !drives && !joins && toldBar == 1 && other.Told.Count(c => c == "sledwerks-team-not-yours") == 2 && ownDrives, $"stranger: takes the bar without a team {empty}, with one {drives}, hitches a wolf of their own to it {joins}. Whoever put the harness on takes the bar, lets go and takes it again {ownDrives}");
+                Clear(); Again(own, 7); Joined(true); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null && sleds.GetTeam(sled.Id)?.Traces.Count == 2, both = Drives(other) && Drives(own);
+                Check("two of one group hitch their wolves to one sled, and both drive it", together && both, $"hitched together {together}, both take the bar {both}"); Clear();
+
+                // the same with coils of rope, as everybody hitches now. RopeWerks ties them, and only here they get a place in the team
+                IRope Tied(EntityAgent q) { var r = Coil(q, sled, 0, 1); r.Note = ""; Refresh(); return r; } bool Before(IRope r) => r.B.Tie == RopeTie.Body && r.Note.StartsWith("gang:"); int Pull() => sleds.GetTeam(sled.Id)?.Traces.Count ?? 0;
+                Joined(false); other.Group = 0; Again(own); sleds.TryHarness(other.Player, second, null); var first = Tied(wolf); var strange = Tied(second); bool refused = Before(first) && strange.B.Tie == RopeTie.Loose && Pull() == 1, mineStill = Drives(own) && !Drives(other); atlas.RemoveRope(strange.Id);
+                sleds.Unharness(null, second); own.Group = other.Group = 7; sleds.TryHarness(other.Player, second, null); Joined(true); var friendly = Tied(second); bool taken2 = Before(friendly) && Pull() == 2, bothDrive = Drives(own) && Drives(other);
+                Check("a stranger's wolf on a coil gets no place in somebody's team, a friend's does", refused && mineStill && taken2 && bothDrive, $"stranger's: refused {refused}, the owner drives on {mineStill}. Friend's: has a place {taken2}, both drive {bothDrive}"); atlas.RemoveRope(first.Id); atlas.RemoveRope(friendly.Id); Clear();
+                // the driver who is there already, a second coil on one wolf, and several ropes at once
+                Joined(false); other.Group = 0; Again(own); sleds.TryHarness(other.Player, second, null); other.Body.Pos.SetPos(sled.LocalToWorld(AtBar)); sleds.UseHandlebarAboard(other.Player, sled, cell, false); bool holds = sleds.GetTeam(sled.Id)?.DriverUid == other.Player.PlayerUID;
+                var foreignOne = Tied(wolf); bool keptOut = foreignOne.B.Tie == RopeTie.Loose && Pull() == 0; atlas.RemoveRope(foreignOne.Id); var theirs = Tied(second); bool letIn = Before(theirs) && Pull() == 1; sleds.UseHandlebarAboard(other.Player, sled, cell, false); atlas.RemoveRope(theirs.Id); Refresh();
+                Check("whoever holds the bar gets no stranger's wolf before the sled, but their own", holds && keptOut && letIn, $"has the bar {holds}, the stranger's wolf stays out {keptOut}, their own gets a place {letIn}");
+                {
+                    var next = MakeSled("next", sled.Position.AddCopy(0, 1, 6)); var one = Tied(wolf); var two = Coil(wolf, next, 0, 1); two.Note = ""; Refresh(); bool once = Before(one) && !Before(two) && Pull() == 1 && (sleds.GetTeam(next.Id)?.Traces.Count ?? 0) == 0; atlas.RemoveRope(one.Id); Refresh(); bool then = Before(two) && Pull() == 0 && sleds.GetTeam(next.Id)?.Traces.Count == 1;
+                    Check("a wolf on two coils has one place, and the other one when the first rope is gone", once && then, $"one place {once}, then the other {then}"); atlas.RemoveRope(two.Id); atlas.RemoveBody(next.Id); Refresh();
+                }
+                Readied(own); int mineFirst = 0; for (int k = 0; k < 8; k++) { var s = Coil(second, sled, 0, 1); var m = Coil(wolf, sled, 0, -1); s.Note = m.Note = ""; Refresh(); if (Before(m) && s.B.Tie == RopeTie.Loose && Pull() == 1) mineFirst++; atlas.RemoveRope(s.Id); atlas.RemoveRope(m.Id); Refresh(); } Readied(null);
+                Check("of ropes that come all at once, those of whoever readied the sled go first", mineFirst == 8, $"{mineFirst} of 8 times");
+                foreach (var q in new[] { wolf, second }) q.WatchedAttributes.GetOrAddTreeAttribute("ownedby").SetString("uid", "one-master"); var m1 = Tied(wolf); var m2 = Tied(second); bool sameMaster = Before(m1) && Before(m2) && Pull() == 2; second.WatchedAttributes.GetTreeAttribute("ownedby").SetString("uid", "another"); atlas.RemoveRope(m2.Id); Refresh(); m2 = Tied(second); bool twoMasters = m2.B.Tie == RopeTie.Loose && Pull() == 1; foreach (var q in new[] { wolf, second }) q.WatchedAttributes.RemoveAttribute("ownedby");
+                Check("two animals of one owner go before one sled, whoever harnessed them, those of two owners do not", sameMaster && twoMasters, $"one owner {sameMaster}, two owners kept apart {twoMasters}"); atlas.RemoveRope(m1.Id); atlas.RemoveRope(m2.Id); Clear();
+                // a group that anybody can join makes no friends, for as long as it is open
+                void Policy(string how) { if (how == null) sapi.Groups.PlayerGroupsById.Remove(7); else sapi.Groups.PlayerGroupsById[7] = new PlayerGroup { Uid = 7, Name = "seven", JoinPolicy = how }; }
+                bool Pair() { Again(own, 7); sleds.TryHarness(other.Player, second, null); var p1 = Tied(wolf); var p2 = Tied(second); bool two = Before(p1) && Before(p2) && Pull() == 2; atlas.RemoveRope(p1.Id); atlas.RemoveRope(p2.Id); Clear(); return two; }
+                other.Group = 7; Joined(true); var offs = new List<bool>(); var pairs = new List<bool>(); foreach (var how in new[] { "inviteonly", "everyone", "inviteonly" }) { Policy(how); Again(own, 7); offs.Add(Off(other)); pairs.Add(Pair()); } Policy(null); Joined(false); other.Group = 0;
+                Check("a group that anybody can join makes no friends, and does again when it is closed", offs.SequenceEqual(new[] { true, false, true }) && pairs.SequenceEqual(new[] { true, false, true }), $"by invitation, open, by invitation again: a friend takes the harness off {string.Join("/", offs)}, their wolves go before one sled {string.Join("/", pairs)}");
+
+                // whoever takes the bar of an empty sled that somebody else readied is not its last driver, or they would have a say over the team that comes before it later. With a team, or when nobody readied it, they are
+                string Last() => sled.Tags.GetValueOrDefault(SledTeamSystem.DrivenByTag); string own1 = own.Player.PlayerUID, other1 = other.Player.PlayerUID; void Forget(Somebody readied) { Readied(readied); sled.SetTag(SledTeamSystem.DrivenByTag, null); }
+                Clear(); Refresh(); Forget(own); bool touched = Drives(other); string afterTouch = Last(); Again(own); var line = Tied(wolf); bool ownTeam = Drives(own); string afterTeam = Last(); atlas.RemoveRope(line.Id); Refresh();
+                Forget(other); own.Body.Pos.SetPos(sled.LocalToWorld(AtBar)); sleds.UseHandlebarAboard(own.Player, sled, cell, false); string before1 = Last(); line = Tied(wolf); string hitchedLater = Last(); sleds.UseHandlebarAboard(own.Player, sled, cell, false); atlas.RemoveRope(line.Id); Refresh(); Forget(null); bool nobodys = Drives(other); string afterNobodys = Last(); Forget(null); Clear();
+                Check("whoever takes the bar of an empty sled of somebody else's is not its last driver, with a team they are", touched && afterTouch == null && ownTeam && afterTeam == own1 && before1 == null && hitchedLater == own1 && nobodys && afterNobodys == other1, $"empty: took the bar {touched}, noted {afterTouch != null}. With a team: took it {ownTeam}, noted {afterTeam == own1}. Bar first and hitched then: noted before {before1 != null}, after {hitchedLater == own1}. Readied by nobody: took it {nobodys}, noted {afterNobodys == other1}");
+
+                // parking asks whose team it is, or a stranger would be the one who readied the sled two clicks later. An empty sled and one that they readied themselves they do park
+                var spare = MakeSled("spare", sled.Position.AddCopy(0, .6, 6)); sleds.UnhitchGangline(null, wolf); Again(own); var lead = Tied(wolf); Readied(null); sled.SetTag(SledTeamSystem.DrivenByTag, null); yield return 1.5; other.Told.Clear(); bool stands = sled.OnGround && spare.OnGround;
+                bool strangerParks = sleds.ParkSled(other.Player, sled), leadStays = atlas.GetBody(sled.Id) != null && Before(lead) && Pull() == 1; int toldPark = other.Told.Count(c => c == "sledwerks-team-not-yours"); var spots = new[] { sled.Position.AsBlockPos, spare.Position.AsBlockPos }; bool emptyParks = sleds.ParkSled(other.Player, spare);
+                bool there = atlas.GetBody(sled.Id) != null; if (there) Readied(other); bool ownSled = there && sleds.ParkSled(other.Player, sled) && atlas.GetBody(sled.Id) == null;
+                // it stands ashore now, with the wolf still on its rope. Readying it asks the same
+                BlockPos stern = null; sapi.World.BlockAccessor.WalkBlocks(spots[0].AddCopy(-3, -2, -2), spots[0].AddCopy(3, 2, 2), (b, x, y, z) => { if (stern == null && b is BlockSledHandlebar) stern = new BlockPos(x, y, z, 0); }); var post = atlas.GetRope(lead.Id); bool ashore = stern != null && post != null && (post.A.Tie == RopeTie.World || post.B.Tie == RopeTie.World);
+                other.Told.Clear(); bool strangerReadies = ashore && sleds.LaunchSled(other.Player, stern, out _); int toldReady = other.Told.Count(c => c == "sledwerks-team-not-yours"); ISubGridBody again = null; bool ownReadies = ashore && sleds.LaunchSled(own.Player, stern, out again) && again.Tags.GetValueOrDefault(SledTeamSystem.ReadiedByTag) == own1 && sleds.GetTeam(again.Id)?.Traces.Count == 1;
+                Check("a stranger does not ready a parked sled with somebody else's wolf on its rope, and whoever the wolf belongs to does", ashore && !strangerReadies && toldReady == 1 && ownReadies, $"parked with the wolf still tied {ashore}. Stranger: readied {strangerReadies}, told {toldReady} times. Its owner: readied, with the wolf in the team {ownReadies}");
+                if (again != null) atlas.RemoveBody(again.Id); if (atlas.GetRope(lead.Id) != null) atlas.RemoveRope(lead.Id);
+                Check("a stranger parks no sled with somebody else's team before it, but an empty one, and their own with a stranger's wolf", stands && !strangerParks && leadStays && toldPark == 1 && emptyParks && ownSled, $"both on the ground {stands}. With a team: parked {strangerParks}, told {toldPark} times, the wolf still before it {leadStays}. Empty: parked {emptyParks}. Readied by themselves, with a stranger's wolf: parked {ownSled}");
+                foreach (var spot in spots) sapi.World.BlockAccessor.WalkBlocks(spot.AddCopy(-4, -2, -4), spot.AddCopy(4, 3, 4), (b, x, y, z) => { if (b.Code?.Domain == "sledwerks") sapi.World.BlockAccessor.SetBlock(0, new BlockPos(x, y, z, 0)); });
+                Despawn(new[] { wolf, second });
+            }
+
+            // aboard something that sails away a sled is not parked, or it would stay behind in the air. When the same one stands on the ground, it is
+            {
+                double rx = x0 + 24, rz = Lane(6) - 3; var raft = atlas.CreateBody("raft", new Vec3d(rx, ty + 1, rz)); for (int x = 0; x < 8; x++) for (int z = 0; z < 6; z++) raft.SetBlock(x, 0, z, "game:planks-oak-we"); var mid = raft.LocalCenterOfMass; raft.SetPose(new Vec3d(rx + mid.X, ty + 1.02 + mid.Y, rz + mid.Z), new AtlasQuatD(0, 0, 0, 1));
+                var ferry = MakeSled("ferry", new Vec3d(rx + 4, ty + 3.1, rz + 3)); var man = Person("ferryman", 995403); yield return 1.5; bool aboard = ferry.OnGround && ferry.Position.Y > ty + 2 && ferry.Position.Y < ty + 3;
+                bool parkedAboard = sleds.ParkSled(man.Player, ferry), stays = atlas.GetBody(ferry.Id) != null; int toldLand = man.Told.Count(c => c == "sledwerks-sled-land-first"); atlas.RemoveBody(raft.Id); yield return 1.5; bool down = stays && ferry.OnGround && ferry.Position.Y < ty + 2, parkedAshore = down && sleds.ParkSled(man.Player, ferry) && atlas.GetBody(ferry.Id) == null;
+                Check("a sled is not parked on the deck of something that can sail away, and on the ground it is", aboard && !parkedAboard && stays && toldLand == 1 && parkedAshore, $"stood on the deck {aboard}: parked {parkedAboard}, told {toldLand} times. Down on the ground {down}: parked {parkedAshore}");
+                sapi.World.BlockAccessor.WalkBlocks(new BlockPos((int)rx - 2, ty, (int)rz - 2, 0), new BlockPos((int)rx + 10, ty + 5, (int)rz + 8, 0), (b, x, y, z) => { if (b.Code?.Domain == "sledwerks") sapi.World.BlockAccessor.SetBlock(0, new BlockPos(x, y, z, 0)); });
             }
             ClearWorld(); yield return .2;
         }
@@ -1227,16 +1348,32 @@ namespace SledRobot
                 if (round.All(q => q > 0)) break;
             }
             foreach (int n in new[] { 0, 1 }) Check($"a wolf that ends up behind the stern gets round and the team goes on, with {names[n]}", speed[n] > 6.5 && round[n] > 0 && round[n] < 10 && most[n] < 9.7 && crews[n].Team.Traces.Count == 4 && crews[n].Wolves.All(q => Hale(q) > 14.9), $"from {speed[n]:0.0} blocks/s, {most[n]:0.0} at most, in front again and above 5 blocks/s after {round[n]:0.0} s, the slowest tick {slowest:0.00} s, health {string.Join("/", crews[n].Wolves.Select(q => $"{Hale(q):0.0}"))}");
-            Check($"behind the stern on {names[2]}: the driver is told, the others hold back, and it just gets round", speed[2] > 6.5 && told && least[2] < 5 && round[2] > 0 && round[2] < 10 && Math.Abs((atlas.GetRope(third.Id)?.Full ?? 0) - 3.5) < .01 && most[2] < 9.7 && crews[2].Team.Traces.Count == 4 && crews[2].Wolves.All(q => Hale(q) > 14.9), $"from {speed[2]:0.0} blocks/s, {most[2]:0.0} at most, told {told}, {least[2]:0.0} at the lowest, in front again and above 5 blocks/s after {round[2]:0.0} s, health {string.Join("/", crews[2].Wolves.Select(q => $"{Hale(q):0.0}"))}");
+            Check($"behind the stern on {names[2]}: the driver is told, the others hold back, and it just gets round", speed[2] > 6.5 && told && least[2] < 5 && round[2] > 0 && round[2] < 10 && Math.Abs((crews[2].Team.Traces.FirstOrDefault(l => l.EntityId == crews[2].Wolves[0].EntityId) is { } now2 ? atlas.GetRope(now2.RopeId)?.Full ?? 0 : 0) - 3.5) < .01 && most[2] < 9.7 && crews[2].Team.Traces.Count == 4 && crews[2].Wolves.All(q => Hale(q) > 14.9), $"from {speed[2]:0.0} blocks/s, {most[2]:0.0} at most, told {told}, {least[2]:0.0} at the lowest, in front again and above 5 blocks/s after {round[2]:0.0} s, health {string.Join("/", crews[2].Wolves.Select(q => $"{Hale(q):0.0}"))}");
             // the same with one of the leaders, who has the longest way back. Every rope is there once, with its place.
-            // It is only drawn in while it hangs loose, so whoever pulls at once keeps some of it, up to a block. When the team slows down once, each is as long as its place needs
+            // It is only drawn in while it hangs loose, so whoever comes round gives way until it is in, all but a tenth of a block. That takes two seconds for the whole block it can be ahead, and is looked at after four, at full speed
             int ropes = atlas.Ropes.Count; { var at = crews[0].Sled.LocalToWorld(new Vec3d(-0.8, 0, 0.9)); crews[0].Wolves[2].Pos.SetPos(at.X, ty + 1.05, at.Z); crews[0].Wolves[2].Pos.Motion.Set(0, 0, 0); } double led = -1; for (int i = 0; i < 240 && led < 0; i++) { Stand(); yield return 0.05; if (i % 20 == 0) Trace(crews[0].Sled, crews[0].Wolves, $"leader {i * .05:0.0}"); if (i > 20 && Front(0, crews[0].Wolves[2]) > 4) led = (i + 1) * 0.05; }
             for (int i = 0; i < 40; i++) { Stand(); yield return 0.05; }
             double Over() => crews[0].Team.Traces.Max(l => Math.Abs((atlas.GetRope(l.RopeId)?.Length ?? 99) - (2.8 + l.GangRow * 2.2)));
-            double over = Over(), quick = Along(crews[0].Sled), settled = -1; for (int k = 0; k < 2; k++) sleds.HandleInput(men[0].Player, new SledInputPacket { PaceStep = -1 }); for (int i = 0; i < 160 && settled < 0; i++) { Stand(); yield return 0.05; if (Over() < .3) settled = (i + 1) * 0.05; }
+            double over = Over(); for (int i = 0; i < 40; i++) { Stand(); yield return 0.05; } double kept = Over(), quick = Along(crews[0].Sled);
             var left = crews[0].Team.Traces.Select(l => (R: atlas.GetRope(l.RopeId), l.GangRow, l.GangSide)).ToArray(); bool sound = left.Length == 4 && left.All(q => q.R != null && Math.Abs(q.R.Full - 10) < .01 && q.R.Note == FormattableString.Invariant($"gang:row={q.GangRow};side={q.GangSide}")) && left.Select(q => (q.GangRow, q.GangSide)).Distinct().Count() == 4;
-            Check("one of the leaders gets back to the front as well, every rope is there once, and once the team slows down each is as long as its place needs", led > 0 && sound && atlas.Ropes.Count == ropes && over < 1.2 && settled > 0, $"after {led:0.0} s; at {quick:0.0} blocks/s one was {over:0.0} too long, {settled:0.0} s after slowing down none was; ropes {string.Join(" ", left.Select(q => $"{q.R?.Length:0.0}/{q.R?.Full:0}"))}, {atlas.Ropes.Count} of {ropes}");
-            foreach (var g in men) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); foreach (var c in crews) Despawn(c.Wolves); ClearWorld(); yield return 0.2;
+            Check("one of the leaders gets back to the front as well, every rope is there once, and four seconds later each is as long as its place needs, at full speed", led > 0 && sound && atlas.Ropes.Count == ropes && kept < .15 && quick > 5, $"after {led:0.0} s; the longest {over:0.0} too long after two seconds and {kept:0.0} after four, at {quick:0.0} blocks/s; ropes {string.Join(" ", left.Select(q => $"{q.R?.Length:0.0}/{q.R?.Full:0}"))}, {atlas.Ropes.Count} of {ropes}");
+            foreach (var g in men) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); foreach (var c in crews) Despawn(c.Wolves);
+            // Ropes that are too long and do not come in. A pair that is roped on 4.5 blocks ahead of a sled that stands has its place at 2.8: it pulls all the same, and she sets off. And ropes that are caught, here held at a block too long: whoever gives way for them does so for three seconds and then pulls on
+            foreach (var c in crews) atlas.RemoveBody(c.Sled.Id); yield return .2; var far = Team("too long", x0 + 10, ty, z0 + 8, 5); var stuck = Team("caught", x0 + 10, ty, z0 + 26, 5); yield return .5;
+            void Long((ISubGridBody Sled, EntityAgent[] Wolves, SledTeamSystem.SledTeam Team) t, double much) { foreach (var l in t.Team.Traces) atlas.SetRopeLength(l.RopeId, much, 10); }
+            // And one that stands right behind the stern of a sled that stands, on a rope of four blocks, which is less than the way round: the others wait, and it takes the step to the side by itself. Nobody has to help it, however the sled came to stand.
+            // It is untied, set down there and tied anew, with the rope over the bar. Set there with its old rope still lying before the sled it was torn forward with up to 12,000 N, and turned the sled over
+            var shy = Team("behind and standing", x0 + 10, ty, z0 + 44, 5); sleds.CommandTeam(shy.Sled.Id, pace: 0, braked: true); yield return 2; var last = shy.Wolves[0]; double Upright() => shy.Sled.DirectionToWorld(new Vec3d(0, 1, 0)).Y;
+            { var coil = atlas.GetRope(shy.Team.Traces.First(l => l.EntityId == last.EntityId).RopeId); var spec = coil.Spec; string note = coil.Note; atlas.RemoveRope(coil.Id); Refresh(); var at = shy.Sled.LocalToWorld(new Vec3d(-.6, 0, .9)); last.Pos.SetPos(at.X, ty + 1.05, at.Z); last.Pos.Motion.Set(0, 0, 0); yield return .5;
+              var crest = shy.Sled.LocalToWorld(new Vec3d(.2, 0, .95)); crest.Y = ty + 2.25; var anew = atlas.AddRope(spec, RopeEnd.ToEntity(last.EntityId, new Vec3d(0, .65, 0), 0), RopeEnd.ToBody(shy.Sled.Id, Bridle, BowCell), 4, 4, new List<Vec3d> { last.Pos.XYZ.Add(0, .65, 0), crest, shy.Sled.LocalToWorld(Bridle) }); if (anew != null) anew.Note = note; Refresh(); yield return 1; }
+            foreach (var q in far.Wolves) { var at = far.Sled.LocalToWorld(new Vec3d(3 + 4.5, 0, 1 + (q == far.Wolves[0] ? -.7 : .7))); q.Pos.SetPos(at.X, ty + 1.05, at.Z); q.Pos.Motion.Set(0, 0, 0); } Long(far, 4.5); yield return .1; double tooLong = far.Team.Traces.Min(l => atlas.GetRope(l.RopeId).Length) - 2.8, fx = far.Sled.Position.X, sx = stuck.Sled.Position.X; foreach (var t in new[] { far, stuck }) sleds.CommandTeam(t.Sled.Id, pace: 2, headingRad: 0, braked: false);
+            double Ahead() => shy.Sled.WorldToLocal(last.Pos.XYZ).X - 3; double Aside() => shy.Sled.WorldToLocal(last.Pos.XYZ).Z - 1; var stuckField = shy.Team.GetType().GetField("Stuck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance); var caughtField = shy.Team.Traces[0].GetType().GetField("Caught", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance); IRope Its(Entity q) => shy.Team.Traces.FirstOrDefault(l => l.EntityId == q.EntityId) is { } l0 ? atlas.GetRope(l0.RopeId) : null; bool waited = false; double aside = Aside(), began = Ahead(), hx = shy.Sled.Position.X, rounded = -1; bool stood = Math.Abs(Along(shy.Sled)) < .1 && Upright() > .95 && Its(last) != null; sleds.CommandTeam(shy.Sled.Id, pace: 2, headingRad: 0, braked: false);
+            double pulls = 0; int looks = 0; for (int i = 0; i < 320; i++) { yield return .05; waited |= (bool)stuckField.GetValue(shy.Team); if (rounded < 0 && Ahead() > 1) rounded = (i + 1) * .05; if (i < 200 && i % 10 == 0) { Trace(shy.Sled, shy.Wolves, $"standing {i * .05:0.0}"); var link = shy.Team.Traces.FirstOrDefault(l => l.EntityId == last.EntityId); var its = link == null ? null : atlas.GetRope(link.RopeId); sapi.Logger.Notification("[sledtest]     the one behind: {0}", link == null || its == null ? "has no rope" : FormattableString.Invariant($"{Ahead():0.0}/{Aside():0.0}, {last.Pos.Motion.X * 60:0.0}/{last.Pos.Motion.Z * 60:0.0} b/s, on the ground {last.OnGround}, against something {last.CollidedHorizontally}, rope {its.Length:0.0} of {its.Full:0.0} with {its.Tension:0} N, farthest back {Enumerable.Range(1, 7).Min(k => shy.Sled.WorldToLocal(its.PointAt(its.Length * k / 8)).X - 3):0.0}, caught {caughtField.GetValue(link)}, sled upright {Upright():0.00}, pace {shy.Team.Pace}, breath {link.Stamina:0.00}")); } if (i > 60) Long(stuck, 3.8); if (i >= 240) { looks++; if (stuck.Team.Traces.Sum(l => atlas.GetRope(l.RopeId)?.Tension ?? 0) > 20) pulls++; } if (i % 20 == 0) { Trace(far.Sled, far.Wolves, $"too long {i * .05:0}"); Trace(stuck.Sled, stuck.Wolves, $"caught {i * .05:0}"); } }
+            Check("a pair on ropes that are far too long sets off with the sled", tooLong > 1 && far.Sled.Position.X - fx > 30 && Along(far.Sled) > 4 && far.Team.Traces.Count == 2, $"{tooLong:0.0} blocks too long, {far.Sled.Position.X - fx:0} blocks in 16 s, {Along(far.Sled):0.0} blocks/s, the ropes now {string.Join(" ", far.Team.Traces.Select(l => $"{atlas.GetRope(l.RopeId)?.Length:0.0}"))}");
+            Check("a rope that does not come in keeps no wolf from pulling", pulls > looks * .5 && Along(stuck.Sled) > 4 && stuck.Sled.Position.X - sx > 30 && stuck.Team.Traces.All(l => atlas.GetRope(l.RopeId)?.Length > 3.6), $"held a block too long for 13 s, ropes tight in {pulls} of the last {looks} looks, {Along(stuck.Sled):0.0} blocks/s, {stuck.Sled.Position.X - sx:0} blocks in 16 s"); 
+            Check("behind the stern of a sled that stands, on a rope of four blocks, a wolf comes round by itself and keeps its place", stood && began < -2.7 && Math.Abs(aside) < .5 && waited && rounded > 0 && rounded < 10 && Along(shy.Sled) > 4 && shy.Sled.Position.X - hx > 20 && Math.Abs((Its(last)?.Full ?? 0) - 4) < .01 && Ahead() > 1.5 && Upright() > .95 && shy.Team.Traces.Count == 2 && shy.Wolves.All(q => Hale(q) > 14.9), $"began {began:0.0}/{aside:0.0} from the bow after a second with the team told to stand, the sled standing upright {stood}, the others waited for it {waited}, before it after {rounded:0.0} s and {Ahead():0.0} ahead at the end, the sled upright {Upright():0.00}, {shy.Sled.Position.X - hx:0} blocks in 16 s, {Along(shy.Sled):0.0} blocks/s, health {string.Join("/", shy.Wolves.Select(q => $"{Hale(q):0.0}"))}");
+            Despawn(far.Wolves); Despawn(stuck.Wolves); Despawn(shy.Wolves);
+            ClearWorld(); yield return 0.2;
         }
 
         /// <summary>Long turns, and turning away from a wall that stays where it is.</summary>
@@ -1707,13 +1844,14 @@ namespace SledRobot
                 var unM = draftSys.GetType().GetMethod("Unharness");
                 bool hhHar = eqM != null && (bool)eqM.Invoke(draftSys, new object[] { null, null, wHh });
                 bool hhTagged = wHh.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "") == "horizonshulls:harness";
-                // SledWerks unharnessing an H&H-harnessed wolf must return horizonshulls:harness
-                bool un1 = sleds.Unharness(p1.Player, wHh);
+                // SledWerks leaves the harness of Horizons & Hulls to that mod, which gives back what it was
+                bool left = !sleds.Unharness(p1.Player, wHh) && wHh.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed) && wHh.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "") == "horizonshulls:harness";
+                bool un1 = unM != null && (bool)unM.Invoke(draftSys, new object[] { p1.Player, wHh });
                 string got1 = p1.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack?.Collectible?.Code?.ToString() ?? "";
                 // H&H DraftSystem unharnessing a SledWerks-harnessed wolf must return sledwerks:sledharness
                 bool un2 = unM != null && (bool)unM.Invoke(draftSys, new object[] { p2.Player, wSled });
                 string got2 = p2.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack?.Collectible?.Code?.ToString() ?? "";
-                noTransmute = hhHar && hhTagged && un1 && got1 == "horizonshulls:harness" && un2 && got2 == "sledwerks:sledharness";
+                noTransmute = hhHar && hhTagged && left && un1 && got1 == "horizonshulls:harness" && un2 && got2 == "sledwerks:sledharness";
             }
 
             // 4. Foreign-body handlebar guard: ParkSled must refuse a foreign Horizons & Hulls body even if it holds a sledhandlebar block
