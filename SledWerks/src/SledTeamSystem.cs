@@ -1713,7 +1713,7 @@ namespace SledWerks
                 double maxOmega = (vTurn / Math.Max(1.8, effTurnRadius)) * obey;
                 // The leaders have the longest way round. The heading waits for them, else they end up beside the sled in a long turn.
                 double lag = -team.SteerDir * WrapRad(team.HeadingRad - Math.Atan2(leadZ - bowKnot.Z, leadX - bowKnot.X));
-                maxOmega *= GameMath.Clamp((1.2 - lag) / 0.5, 0.0, 1.0);
+                if (horizSpeed > 1.0) maxOmega *= GameMath.Clamp((1.2 - lag) / 0.5, 0.0, 1.0);          // standing before a wall they do not move, and there she has to come right round
                 double cand = WrapRad(team.HeadingRad - team.SteerDir * maxOmega * dt);
                 if (IsPathTooNarrow(ba, leadX, leadY, leadZ, cand, needWidth) && !IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth))
                     team.BlockedGap = true;
