@@ -32,7 +32,9 @@ env = os.environ.copy(); env.update(VSLIVE_DATA_PATH=str(run / "data"), VSLIVE_P
 for k in ("VSLIVE_TEST_WORLD", "VSLIVE_MCP_TOKEN", "SLED_FILM"): env.pop(k, None)
 if os.environ.get("SLED_FILM"): env["SLED_FILM"] = str(run / "sled.mp4")
 for k in ("VSLIVE_DATA_PATH", "VSLIVE_PREFS_PATH", "VSLIVE_MCP_AGENTS_PATH"): os.environ[k] = env[k]
-world = "sled-" + tag; log = run / "data/Logs/client-main.log"; t0 = time.time(); say = lambda *a: print(f"[{time.time() - t0:4.0f}s]", *a, flush=True)
+world = "sled-" + tag; log = run / "data/Logs/client-main.log"; t0 = time.time(); failed = 0
+def say(*a):
+    global failed; failed += str(a[0]).startswith("FAIL"); print(f"[{time.time() - t0:4.0f}s]", *a, flush=True)
 wide, high = os.environ.get("SIZE", "1280x720").split("x"); start = subprocess.STARTUPINFO(); start.dwFlags |= subprocess.STARTF_USESHOWWINDOW; start.wShowWindow = 4
 ed = subprocess.Popen([str(ROOT / "bin/VsLive.Editor.exe"), "--headless", "--play", "--width", wide, "--height", high, "--api-port", str(h.G), "--world", world, "--mod", str(blank)], cwd=ROOT, env=env, startupinfo=start)
 try:
@@ -66,3 +68,4 @@ finally:
     for n in ("clientsettings.json", "clientsettings.json.bkp", "clientsettings.bkp"): (run / "data" / n).unlink(missing_ok=True)   # these copies hold sign-in data
     errs = {l[20:260] for f in ("client-main.log", "server-main.log") if (run / "data/Logs" / f).exists() for l in (run / "data/Logs" / f).read_text("utf-8", "replace").splitlines() if re.search(r"\[(Error|Fatal)\]", l)}
     print("FAIL" if errs else "PASS", "no errors in the logs of the game:", len(errs)); print("\n".join(sorted(errs)[:12])); print(run)
+sys.exit(1 if failed or errs else 0)
