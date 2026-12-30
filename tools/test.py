@@ -8,7 +8,8 @@ GAME = Path(os.environ.get("VINTAGE_STORY") or Path(os.environ["APPDATA"]) / "Vi
 DIST = REPO / "run/dist"
 OBJ = REPO / "run/build/obj"
 OUT = REPO / "run/build/out"
-RUN = REPO / "run/test"
+RUN = REPO / "run/test"          # what stays: the robot, and the logs of parts that failed
+NOW = None                       # what this run makes: worlds, unpacked mods, what the compiler lays aside. It goes when the run ends, however it ends
 
 GAME_REFS = [
     GAME / "VintagestoryAPI.dll",
@@ -42,6 +43,7 @@ def build_all():
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="{src}\\**\\*.cs" />
@@ -72,8 +74,7 @@ def free_port() -> int:
 
 
 def make_server_dir(prefix: str, mod_zips):
-    RUN.mkdir(parents=True, exist_ok=True)
-    data = Path(tempfile.mkdtemp(prefix=prefix + "-", dir=RUN))
+    data = Path(tempfile.mkdtemp(prefix=prefix + "-", dir=NOW))
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("VSLIVE_") and k.upper() not in ("DOTNET_STARTUP_HOOKS", "DOTNET_MODIFIABLE_ASSEMBLIES")}
     env["SLED_TEST_MODE"] = "1"
@@ -115,7 +116,7 @@ def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, tim
                     return True
                 if "[Fatal]" in txt:
                     return False
-                time.sleep(0.25)
+                time.sleep(0.5)
             return False
 
         booted = False
@@ -141,6 +142,14 @@ def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, tim
                     proc.wait()
     txt = read_log()
     return booted, finished, proc.returncode, txt
+
+
+def keep_logs(data: Path, part: str):
+    """The logs of a part that failed are looked at later, so they stay when everything else goes."""
+    to = RUN / f"failed-{part}-{time.strftime('%m%d-%H%M%S')}"
+    if (data / "Logs").is_dir():
+        shutil.copytree(data / "Logs", to, dirs_exist_ok=True)
+        print(f"LOGS {to.relative_to(REPO).as_posix()}", flush=True)
 
 
 def run_robot_mode(modes, robot_zip: Path, extra_zips=(), data_override=None, timeout=260):
@@ -169,6 +178,8 @@ def run_robot_mode(modes, robot_zip: Path, extra_zips=(), data_override=None, ti
     mod_errs = [l for l in txt.splitlines() if re.search(r"\[(Fatal|Error)\]", l) and any(m in l.lower() for m in ("sledwerks", "atlasphysics", "ropewerks", "sledrobot"))]
     counted = all(re.search(rf"\[sledtest\] DONE {m} pass=[1-9]", txt) for m in modes)
     ok = booted and finished and rc == 0 and counted and fails == 0 and not mod_errs
+    if not ok:
+        keep_logs(data, mode)
     return ok, passes, fails, (data, port, env, cmd, opt)
 
 
@@ -222,7 +233,7 @@ def run_standalone():
     print(f"[sledtest] {'PASS' if reopen_ok else 'FAIL'} modded .vcdbs integrity_check & clean reopen: db={db_ok}, reopenBoot={b1b}, rc={rc1b}, errs={len(reopen_errs)}", flush=True)
 
     # Vanilla uninstall remap test (remove all mods, boot vanilla server on copy)
-    van_data = Path(tempfile.mkdtemp(prefix="vanilla-remap-", dir=RUN))
+    van_data = Path(tempfile.mkdtemp(prefix="vanilla-remap-", dir=NOW))
     shutil.copytree(data / "Saves", van_data / "Saves")
     shutil.copyfile(data / "serverconfig.json", van_data / "serverconfig.json")
     (van_data / "Mods").mkdir(exist_ok=True)
@@ -240,9 +251,12 @@ def run_standalone():
     van_ok = b2 and d2 and rc2 == 0 and "[Fatal]" not in log2 and van_db_ok
     print(f"[sledtest] {'PASS' if van_ok else 'FAIL'} vanilla uninstall remap boots save cleanly with zero crashes & intact .vcdbs: boot={b2}, rc={rc2}, db={van_db_ok}", flush=True)
 
+    ok_all = hygiene_ok and boot_ok and selftest_ok and reopen_ok and van_ok
+    if not ok_all:
+        keep_logs(data, "standalone")
+        keep_logs(van_data, "vanilla")
     shutil.rmtree(data, ignore_errors=True)
     shutil.rmtree(van_data, ignore_errors=True)
-    ok_all = hygiene_ok and boot_ok and selftest_ok and reopen_ok and van_ok
     return ok_all, sum(1 for x in (hygiene_ok, boot_ok, selftest_ok, reopen_ok, van_ok) if x), sum(1 for x in (hygiene_ok, boot_ok, selftest_ok, reopen_ok, van_ok) if not x)
 
 
@@ -323,6 +337,7 @@ def main():
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="{hh_root / 'src'}\\**\\*.cs" />
@@ -356,4 +371,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    (REPO / "run/tmp").mkdir(parents=True, exist_ok=True)
+    NOW = Path(tempfile.mkdtemp(prefix="test-", dir=REPO / "run/tmp"))
+    os.environ["TEMP"] = os.environ["TMP"] = os.environ["SLED_RUN_TEMP"] = str(NOW)
+    try:
+        main()
+    finally:
+        made = sum(1 for f in NOW.rglob("*") if f.is_file())
+        shutil.rmtree(NOW, ignore_errors=True)
+        print(f"TIDY {made} files of this run were still there, left over now: {sum(1 for f in NOW.rglob('*') if f.is_file()) if NOW.exists() else 0}", flush=True)

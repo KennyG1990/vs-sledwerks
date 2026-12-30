@@ -1,6 +1,6 @@
 """Compile Atlas Core, RopeWerks, and SledWerks from main, and package clean standalone ZIPs into run/dist.
-Zero .cs source files and zero vs-live references enter the release archives."""
-import hashlib, json, os, subprocess, sys, zipfile
+Zero .cs source files and zero vs-live references enter the release archives, and no folder of the computer they were built on."""
+import atexit, hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -53,6 +53,7 @@ def compile_mod(name, src, refs, root, strict=False):
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="{src}\\**\\*.cs" />
@@ -77,6 +78,15 @@ def compile_mod(name, src, refs, root, strict=False):
     return dll
 
 
+def names_a_folder(data):
+    """Whether a file names a folder of this computer. The compiler writes where the symbols lie into a DLL, and with that the name of the account."""
+    low = data.lower()
+    for folder in (Path.home(), REPO, ATLAS_WT, ROPEWERKS, G):
+        for way in (str(folder), folder.as_posix()):
+            if way.lower().encode() in low or way.lower().encode("utf-16-le") in low: return True
+    return re.search(rb"[a-z]:[\\/][^\x00-\x1f]{1,250}\.pdb", low) is not None
+
+
 def pack(dest_zip, root, dll, license_path):
     with zipfile.ZipFile(dest_zip, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(dll, dll.name)
@@ -90,10 +100,21 @@ def pack(dest_zip, root, dll, license_path):
             for f in assets.rglob("*"):
                 if f.is_file():
                     z.write(f, f.relative_to(root).as_posix())
+    with zipfile.ZipFile(dest_zip) as z:
+        told = [n for n in z.namelist() if names_a_folder(z.read(n))]
+    if told:
+        dest_zip.unlink()
+        sys.exit(f"{dest_zip.name} would name a folder of this computer in {', '.join(told)}")
 
 
 ensure_icon()
 DIST.mkdir(parents=True, exist_ok=True)
+WORK.mkdir(parents=True, exist_ok=True)
+# What the compiler lays aside goes with this run. Inside of a test run it is that run's own folder.
+if "SLED_RUN_TEMP" not in os.environ:
+    aside = tempfile.mkdtemp(prefix="tmp-", dir=WORK)
+    os.environ["TEMP"] = os.environ["TMP"] = aside
+    atexit.register(shutil.rmtree, aside, ignore_errors=True)
 
 atlas_dll = compile_mod(
     "AtlasCore",
