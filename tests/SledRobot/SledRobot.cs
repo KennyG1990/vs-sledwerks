@@ -1229,6 +1229,15 @@ namespace SledRobot
                 foreach (var spot in spots) sapi.World.BlockAccessor.WalkBlocks(spot.AddCopy(-4, -2, -4), spot.AddCopy(4, 3, 4), (b, x, y, z) => { if (b.Code?.Domain == "sledwerks") sapi.World.BlockAccessor.SetBlock(0, new BlockPos(x, y, z, 0)); });
                 Despawn(new[] { wolf, second });
             }
+
+            // aboard something that sails away a sled is not parked, or it would stay behind in the air. When the same one stands on the ground, it is
+            {
+                double rx = x0 + 24, rz = Lane(6) - 3; var raft = atlas.CreateBody("raft", new Vec3d(rx, ty + 1, rz)); for (int x = 0; x < 8; x++) for (int z = 0; z < 6; z++) raft.SetBlock(x, 0, z, "game:planks-oak-we"); var mid = raft.LocalCenterOfMass; raft.SetPose(new Vec3d(rx + mid.X, ty + 1.02 + mid.Y, rz + mid.Z), new AtlasQuatD(0, 0, 0, 1));
+                var ferry = MakeSled("ferry", new Vec3d(rx + 4, ty + 3.1, rz + 3)); var man = Person("ferryman", 995403); yield return 1.5; bool aboard = ferry.OnGround && ferry.Position.Y > ty + 2 && ferry.Position.Y < ty + 3;
+                bool parkedAboard = sleds.ParkSled(man.Player, ferry), stays = atlas.GetBody(ferry.Id) != null; int toldLand = man.Told.Count(c => c == "sledwerks-sled-land-first"); atlas.RemoveBody(raft.Id); yield return 1.5; bool down = stays && ferry.OnGround && ferry.Position.Y < ty + 2, parkedAshore = down && sleds.ParkSled(man.Player, ferry) && atlas.GetBody(ferry.Id) == null;
+                Check("a sled is not parked on the deck of something that can sail away, and on the ground it is", aboard && !parkedAboard && stays && toldLand == 1 && parkedAshore, $"stood on the deck {aboard}: parked {parkedAboard}, told {toldLand} times. Down on the ground {down}: parked {parkedAshore}");
+                sapi.World.BlockAccessor.WalkBlocks(new BlockPos((int)rx - 2, ty, (int)rz - 2, 0), new BlockPos((int)rx + 10, ty + 5, (int)rz + 8, 0), (b, x, y, z) => { if (b.Code?.Domain == "sledwerks") sapi.World.BlockAccessor.SetBlock(0, new BlockPos(x, y, z, 0)); });
+            }
             ClearWorld(); yield return .2;
         }
 
