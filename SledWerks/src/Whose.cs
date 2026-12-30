@@ -9,6 +9,7 @@ namespace SledWerks
 {
     /// <summary>
     /// Who may handle the harness on an animal: whoever put it on, their group, the owner of the animal, and anybody in creative mode. Everybody when nobody's name is on it, or when the animal has no owner and whoever put it on has not been here for a month.
+    /// A group counts as it is now: whoever joins later is a friend, and whoever has left is none. The groups that were written down with the harness only speak for somebody this server knows nothing about.
     /// Horizons &amp; Hulls goes by the same rule and the same names. RopeWerks does too when it ties a coil, except for the month: then the harness is taken off first and put on anew.
     /// </summary>
     static class Whose
@@ -22,9 +23,10 @@ namespace SledWerks
         /// <summary>Whose animal it is, as the game keeps it for elks. Nobody can own a wolf, but an animal of another mod may have an owner.</summary>
         static string Master(Entity animal) => animal.WatchedAttributes.GetTreeAttribute("ownedby")?.GetString("uid");
         static string NameOf(ICoreServerAPI sapi, string uid) => sapi.PlayerData?.GetPlayerDataByUid(uid)?.LastKnownPlayername ?? "?";
-        static bool Friends(ICoreServerAPI sapi, IServerPlayer by, string uid)
+        static bool Friends(ICoreServerAPI sapi, IServerPlayer by, string uid, string written = null)
         {
             var theirs = sapi.World.PlayerByUid(uid) is IServerPlayer { Groups: not null } there ? Groups(there) : sapi.PlayerData?.GetPlayerDataByUid(uid)?.PlayerGroupMemberships?.Keys;
+            theirs ??= written?.Split(',').Select(g => int.TryParse(g, out int id) ? id : 0);
             return theirs != null && Groups(by).Intersect(theirs).Any();
         }
         /// <summary>The game writes down when somebody joins, by the real calendar. Of somebody it knows nothing about, nobody can say that they are gone.</summary>
@@ -51,11 +53,21 @@ namespace SledWerks
         {
             whose = null; string owner = animal.WatchedAttributes.GetString(SledTeamSystem.AttrOwner), master = Master(animal);
             if (by == null || string.IsNullOrEmpty(owner) || owner == by.PlayerUID || master == by.PlayerUID || by.WorldData.CurrentGameMode == EnumGameMode.Creative) return true;
-            // a harness from before the groups were written down goes by the groups its owner is in now
-            string groups = animal.WatchedAttributes.GetString(AttrGroups);
-            if (groups == null ? Friends(sapi, by, owner) : groups.Split(',').Any(g => int.TryParse(g, out int id) && Groups(by).Contains(id))) return true;
+            if (Friends(sapi, by, owner, animal.WatchedAttributes.GetString(AttrGroups))) return true;
             if (string.IsNullOrEmpty(master) && LongAway(sapi, owner)) return true;
             whose = NameOf(sapi, owner); return false;
+        }
+
+        /// <summary>
+        /// Whether the land lets this player see to the animal. Their own animal in their own harness asks nobody:
+        /// whoever drives through a town they have no rights in would else sit there with a team that they cannot unhitch.
+        /// </summary>
+        public static bool LandAllows(ICoreServerAPI sapi, IServerPlayer by, Entity animal)
+        {
+            if (by == null) return true;
+            string master = Master(animal);
+            if (animal.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed) && animal.WatchedAttributes.GetString(SledTeamSystem.AttrOwner) == by.PlayerUID && (string.IsNullOrEmpty(master) || master == by.PlayerUID)) return true;
+            return sapi.World.Claims.TryAccess(by, animal.Pos.AsBlockPos, EnumBlockAccessFlags.Use);
         }
 
         /// <summary>A harness of another mod is taken off with that one, and stays what it was. Is that mod gone or switched off, nobody else is left to do it.</summary>

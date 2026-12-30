@@ -436,7 +436,7 @@ namespace SledWerks
             if (sapi == null || target == null || !target.Alive) return false;
             var young = Registry.Young(target);
             if (young == null && !target.WatchedAttributes.GetBool(AttrHarnessed)) return false;
-            if (by != null && !sapi.World.Claims.TryAccess(by, target.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return false;
+            if (!Whose.LandAllows(sapi, by, target)) return false;
             if (slot != null && !SledModSystem.IsSledFeedItem(slot.Itemstack)) return false;
             if (young != null)
             {
@@ -470,7 +470,7 @@ namespace SledWerks
         {
             if (sapi == null || target == null || !target.Alive) return false;
             if (!target.WatchedAttributes.GetBool(AttrHarnessed)) return false;
-            if (by != null && !sapi.World.Claims.TryAccess(by, target.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return false;
+            if (!Whose.LandAllows(sapi, by, target)) return false;
             if (Whose.OfAnotherMod(sapi, target)) { Tell(by, "harness-other-mod"); return false; }
             if (!Whose.MayHandle(sapi, by, target, out string whose)) { Tell(by, "harness-not-yours", whose); return false; }
 
@@ -641,7 +641,7 @@ namespace SledWerks
                 Tell(by, "gangline-not-harnessed");
                 return null;
             }
-            if (by != null && !sapi.World.Claims.TryAccess(by, animal.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return null;
+            if (!Whose.LandAllows(sapi, by, animal)) return null;
             if (!Whose.MayHandle(sapi, by, animal, out string whose)) { Tell(by, "harness-not-yours", whose); return null; }
             if (IsHitchedToAnyBody(animal.EntityId))
             {
@@ -655,6 +655,8 @@ namespace SledWerks
                 localAt ??= def.LocalAt;
                 cell ??= def.Cell;
             }
+            // the animal may be their own, but the sled asks as its bar does: a wolf of theirs in front of it would keep its people from driving
+            if (by != null && !SledModSystem.MayUse(sapi.World, by, body, cell)) return null;
             double hy = GameMath.Clamp(animal.WatchedAttributes.GetDouble(AttrHitchY, 0.65), 0.25, 3.0);
             var pA = animal.Pos.XYZ.AddCopy(0, hy, 0);
             var pB = body.LocalToWorld(localAt);
@@ -716,7 +718,7 @@ namespace SledWerks
         public bool UnhitchGangline(IServerPlayer by, Entity animal)
         {
             if (atlas == null || animal == null || !animal.Alive) return false;
-            if (by != null && !sapi.World.Claims.TryAccess(by, animal.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return false;
+            if (!Whose.LandAllows(sapi, by, animal)) return false;
             if (!Whose.MayHandle(sapi, by, animal, out string whose)) { Tell(by, "harness-not-yours", whose); return false; }
             bool removed = false;
             foreach (var r in atlas.Ropes.ToList())

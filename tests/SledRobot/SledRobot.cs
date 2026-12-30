@@ -1141,8 +1141,11 @@ namespace SledRobot
                 other.Group = 0; Again(own); bool unknown = Off(other);
                 var record = (IServerPlayerData)sapi.PlayerData.GetType().GetMethod("GetOrCreateServerPlayerData").Invoke(sapi.PlayerData, new object[] { own.Player.PlayerUID, "whose-owner" });
                 void Seen(double daysAgo) { var at = DateTime.UtcNow.AddDays(-daysAgo); record.LastJoinDate = at.ToShortDateString() + " " + at.ToShortTimeString(); }          // the way the game writes it
-                Seen(1); record.PlayerGroupMemberships[7] = new PlayerGroupMembership { GroupUid = 7 }; Again(own); w.RemoveAttribute("atlasHarnessGroups"); other.Group = 9; bool oldWrong = Off(other); other.Group = 7; bool oldFriend = Off(other); record.PlayerGroupMemberships.Remove(7); other.Group = 0;
+                void Joined(bool yes) { if (yes) record.PlayerGroupMemberships[7] = new PlayerGroupMembership { GroupUid = 7 }; else record.PlayerGroupMemberships.Remove(7); }
+                Seen(1); Again(own); Joined(true); other.Group = 9; bool lateWrong = Off(other); other.Group = 7; bool late = Off(other); Again(own, 7); Joined(false); bool gone = Off(other);
+                Again(own); w.RemoveAttribute("atlasHarnessGroups"); Joined(true); other.Group = 9; bool oldWrong = Off(other); other.Group = 7; bool oldFriend = Off(other); Joined(false); other.Group = 0;
                 Check("somebody of the same group takes a harness off, also one from before groups were written down", !wrong && friend && !oldWrong && oldFriend, $"another group {wrong}, the same {friend}; without the note: another group {oldWrong}, the same {oldFriend}");
+                Check("groups count as they are now: whoever puts a harness on and joins later has friends, and whoever leaves has none", !lateWrong && late && !gone, $"joined later: another group {lateWrong}, the same {late}; left since then {gone}");
 
                 void Belongs(string uid) { if (uid == null) w.RemoveAttribute("ownedby"); else { var tree = new Vintagestory.API.Datastructures.TreeAttribute(); tree.SetString("uid", uid); w["ownedby"] = tree; } }
                 Again(own); Seen(29); bool lately = Off(other); Seen(31); Belongs("somebody-else"); bool owned = Off(other); Belongs(null); bool forgotten = Off(other);
@@ -1155,6 +1158,18 @@ namespace SledRobot
                 Again(own); w.SetString(SledTeamSystem.AttrHarnessItem, "game:stick"); bool foreign = Off(own), still = Worn() && w.GetString(SledTeamSystem.AttrHarnessItem) == "game:stick"; w.SetString(SledTeamSystem.AttrHarnessItem, "amodthatisgone:harness"); bool goneStranger = Off(other), goneOwner = Off(own);
                 Check("a harness of another mod stays on, and one whose mod is gone comes off", !foreign && still && !goneStranger && goneOwner && Got(own) == "sledwerks:sledharness", $"of another mod: comes off {foreign}, unchanged {still}. Of a mod that is gone: for a stranger {goneStranger}, for whoever put it on {goneOwner}, who gets {Got(own)}");
 
+                // in a town that is somebody else's: whoever drives through sees to their own animals before their own sled, and to nothing else
+                void Readied(Somebody p) => sled.SetTag(SledTeamSystem.ReadiedByTag, p?.Player.PlayerUID);
+                Again(own, 7); Joined(true); other.Group = 7; var town = new LandClaim { OwnedByPlayerUid = "somebody-else", LastKnownOwnerName = "town", ProtectionLevel = 1 }; town.AddArea(new Cuboidi(x0 + 4, 0, (int)Lane(6) - 8, x0 + 34, 255, (int)Lane(6) + 8)); sapi.World.Claims.Add(town); bool guestOff, guestHitch, townsSled, ownHitch, ownLet, ownOff;
+                try
+                {
+                    Readied(own); guestOff = Off(other); guestHitch = sleds.HitchGangline(other.Player, wolf, sled, bridle) != null; Readied(null); townsSled = sleds.HitchGangline(own.Player, wolf, sled, bridle) != null;
+                    Readied(own); ownHitch = sleds.HitchGangline(own.Player, wolf, sled, bridle) != null; ownLet = sleds.UnhitchGangline(own.Player, wolf); ownOff = Off(own);
+                }
+                finally { sapi.World.Claims.Remove(town); Readied(null); }
+                Again(own, 7); bool openLand = Off(other); Joined(false); other.Group = 0;
+                Check("in somebody else's town a guest hitches, lets go and unharnesses their own animal before their own sled, and nobody else does", ownHitch && ownLet && ownOff && !townsSled && !guestOff && !guestHitch && openLand, $"own: hitches {ownHitch}, lets go {ownLet}, takes it off {ownOff}, hitches it to a sled of the town {townsSled}. A friend there: takes it off {guestOff}, hitches it {guestHitch}, and on open land takes it off {openLand}");
+
                 // the same at the bar, and for whoever hitches one more to a team that is already there
                 var cell = Bar; var second = SpawnAnimal("game:wolf-eurasian-adult-male", x0 + 19, ty + 1.05, Lane(6) + 1.5, 2);
                 bool Drives(Somebody p)
@@ -1166,7 +1181,7 @@ namespace SledRobot
                 Seen(0); other.Group = 0; other.Told.Clear(); Again(own); bool empty = Drives(other); sleds.HitchGangline(own.Player, wolf, sled, bridle); bool drives = Drives(other); int toldBar = other.Told.Count(c => c == "sledwerks-team-not-yours");
                 sleds.TryHarness(other.Player, second, null); bool joins = sleds.HitchGangline(other.Player, second, sled, bridle) != null; bool ownDrives = Drives(own) && Drives(own);
                 Check("a stranger drives an empty sled, but not somebody else's team, and hitches no wolf into it", empty && !drives && !joins && toldBar == 1 && other.Told.Count(c => c == "sledwerks-team-not-yours") == 2 && ownDrives, $"stranger: takes the bar without a team {empty}, with one {drives}, hitches a wolf of their own to it {joins}. Whoever put the harness on takes the bar, lets go and takes it again {ownDrives}");
-                Clear(); Again(own, 7); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null, both = Drives(other) && Drives(own);
+                Clear(); Again(own, 7); Joined(true); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null, both = Drives(other) && Drives(own);
                 Check("two of one group hitch their wolves to one sled, and both drive it", together && both, $"hitched together {together}, both take the bar {both}"); Clear();
                 Despawn(new[] { wolf, second });
             }
