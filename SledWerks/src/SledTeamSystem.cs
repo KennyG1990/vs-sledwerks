@@ -1255,6 +1255,23 @@ namespace SledWerks
         /// <summary>How far ahead of the sled a pair runs. The first pair needs this much rope, every further pair 2.2 blocks more.</summary>
         static double RowLength(int row) => 2.8 + row * 2.2;
 
+        /// <summary>Whether an animal is under the deck, with its nose or its tail between two runners: there it gets out to neither side, and before it nothing is in the way.</summary>
+        static bool Under(ISubGridBody body, SledTeam team, Vec3d at)
+        {
+            if (!body.Tags.TryGetValue(SledBowTag, out var bow) || BlockFacing.FromCode(bow) is not { } to) return false;
+            var p = body.WorldToLocal(at); int fx = to.Normali.X, fz = to.Normali.Z, y = (int)Math.Floor(p.Y + 0.3), across = (int)Math.Ceiling(team.HalfWidth * 2);
+            bool Solid(int x, int z) => body.GetBlockCode(x, y, z) != null;
+            bool Beside(int x, int z, int s) { for (int k = 1; k <= across; k++) if (Solid(x - s * fz * k, z + s * fx * k)) return true; return false; }
+            for (int end = -1; end <= 1; end += 2)
+            {
+                int x = (int)Math.Floor(p.X + fx * end * 0.5), z = (int)Math.Floor(p.Z + fz * end * 0.5);
+                if (!Beside(x, z, -1) || !Beside(x, z, 1)) continue;
+                for (int k = 0; k <= team.Long; k++) if (Solid(x + fx * k, z + fz * k)) return false;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// A rope from RopeWerks between a harnessed animal and a sled is a towline like any other. The first free place in the team is its own,
         /// and as much of the rope is let out as that place needs. A rope that is too short leaves the animal running beside the pair behind.
@@ -1908,7 +1925,9 @@ namespace SledWerks
                         if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
                         // past the sled on the side where it is, whatever its place: the other way round there is the sled in between
                         double clear = team.HalfWidth + 0.65, by = Math.Abs(curLat) > 0.3 ? Math.Sign(curLat) : link.GangSide, passLat = GameMath.Clamp((by * clear - curLat) * 3.0, -2.2, 2.2);
-                        double passV = Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
+                        // under the deck the runners are in the way on both sides, and the only way out is on to the bow
+                        bool under = Under(body, team, ent.Pos.XYZ); if (under) passLat = 0.0;
+                        double passV = Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (under || Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
                         RunFree(passV, passLat, slides || outrun ? 0.0 : maxPullN);
                         Breathe();
                         continue;
