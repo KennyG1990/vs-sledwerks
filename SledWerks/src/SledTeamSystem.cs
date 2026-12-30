@@ -1653,7 +1653,10 @@ namespace SledWerks
             double minTurnRadius = 2.0, needWidth = 1.2;
             int liveCount = 0;
             int maxRow = int.MinValue, frontCount = 0;
-            bool stuck = false; double headX = Math.Cos(team.HeadingRad), headZ = Math.Sin(team.HeadingRad);
+            bool stuck = false;
+            // where the bow looks: in a turn the team is already heading elsewhere
+            double headX = Math.Cos(team.HeadingRad), headZ = Math.Sin(team.HeadingRad);
+            if (body.Tags.TryGetValue(SledBowTag, out var front) && BlockFacing.FromCode(front) is { } to && body.DirectionToWorld(new Vec3d(to.Normali.X, 0, to.Normali.Z)) is { } look && look.X * look.X + look.Z * look.Z is > 1e-4 and var len2) { double len = Math.Sqrt(len2); headX = look.X / len; headZ = look.Z / len; }
             double leadX = 0, leadY = 0, leadZ = 0;
             for (int i = team.Traces.Count - 1; i >= 0; i--)
             {
@@ -1862,16 +1865,24 @@ namespace SledWerks
 
                 // A tight rope with plenty of it out runs round something. Does it go farther back than the animal, then that is the bar or the load of the sled.
                 link.Caught = false;
-                if (link.GangRow >= 0 && r.Tension > 60 && dist < r.Length - 0.4)
+                if (link.GangRow >= 0 && r.Tension > 60 && dist < r.Length - 0.4 && r.Guides.Count == 0)
                 {
                     double back = dxH * dirX + dzH * dirZ;
                     for (int k = 1; k < 8 && !link.Caught; k++) { var q = r.PointAt(r.Length * k / 8); double bx = (q.X - pBody.X) * dirX + (q.Z - pBody.Z) * dirZ; link.Caught = bx < Math.Min(back, 0.0) - 0.5; }
+                }
+                // Running with nothing to pull: at full pace it costs breath all the same, slower it gets some back.
+                void Breathe()
+                {
+                    if (effPace >= 3) WriteStamina(ent, link, stam = Math.Max(0.0, stam - 0.18 / Math.Max(5.0, spec.StaminaSec) * dt));
+                    else if (stam < 1.0) WriteStamina(ent, link, stam = Math.Min(1.0, stam + 0.25 * dt / Math.Max(5.0, spec.RecoverySec)));
+                    if (stam < 0.999) anyRecover = true;
+                    if (stam < minStam) minStam = stam;
                 }
                 // Before a team can pull it has to stand in front of the sled. One that is still beside or behind it runs past, on a rope let out as far as that takes, and the others wait for it.
                 if (link.GangRow >= 0)
                 {
                     double ahead = dxH * dirX + dzH * dirZ + since, place = Math.Min(RowLength(link.GangRow), r.Full);
-                    if (ahead < Math.Min(1.0, place * 0.4))
+                    if (Math.Max(ahead, dxH * headX + dzH * headZ + since) < Math.Min(1.0, place * 0.4))
                     {
                         lining = true;
                         if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
@@ -1879,17 +1890,21 @@ namespace SledWerks
                         double clear = team.HalfWidth + 0.65, by = Math.Abs(curLat) > 0.3 ? Math.Sign(curLat) : link.GangSide, passLat = GameMath.Clamp((by * clear - curLat) * 3.0, -2.2, 2.2);
                         double passV = Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
                         RunFree(passV, passLat, slides || outrun ? 0.0 : maxPullN);
+                        Breathe();
                         continue;
                     }
                     if (r.Length > place + 0.05 && dist + since < r.Length - 0.1 && (r.Spec?.Kind != GanglineKind || r.Length > place + 1.45)) hands?.DrawIn(r.Id, Math.Max(place, dist + since + 0.05));
+                    // A rope that was lifted over the bar is let out again as far as its place needs.
+                    if (r.Length < place - 0.05 && dist + since > r.Length - 0.4) hands?.DrawIn(r.Id, Math.Min(place, r.Length + 0.8));
                     // They wait for the one that has to get past, but not right before a sled that comes on behind them: then they keep their places and let the ropes hang.
                     if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - 0.6 - ahead, 0.0, 1.5) : 0.8);
                 }
                 // One that is far behind its place catches up, also at full speed: its rope hangs, so it has nothing to pull.
-                double missing = link.GangRow >= 0 ? Math.Min(RowLength(link.GangRow), r.Full) - (dxH * dirX + dzH * dirZ + since) : 0.0;
+                double missing = link.GangRow >= 0 && dist + since < r.Length - 0.5 ? Math.Min(RowLength(link.GangRow), r.Length) - (dxH * dirX + dzH * dirZ + since) : 0.0;          // on a slope a tight rope reaches less far ahead
                 if (overtakes || missing > 0.8 && !slides && !outrun)
                 {
                     RunFree(Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (overtakes ? 2.0 : Math.Min(2.0, missing * 1.5)), latV, slides || outrun ? 0.0 : maxPullN);
+                    Breathe();
                     continue;
                 }
                 // Told to halt or to go slower, or tired: no team stops dead in front of a sled that still slides. It runs on before it, on a slack rope, and slows down as the sled does.
@@ -1898,10 +1913,7 @@ namespace SledWerks
                     // Ropes that hang low hardly pull, and there is room for one tick that is longer than the last.
                     double ahead = dxH * dirX + dzH * dirZ + since, keep = Math.Max(1.0, (link.GangRow >= 0 ? Math.Min(RowLength(link.GangRow), r.Full) : r.Length) - 0.6);
                     RunFree(Math.Max(0.0, vBodyAlong + GameMath.Clamp((keep - ahead) * 3.0, -3.0, 3.0)), latV, 0.0);
-                    if (effPace >= 3) WriteStamina(ent, link, stam = Math.Max(0.0, stam - 0.18 / Math.Max(5.0, spec.StaminaSec) * dt));
-                    else if (stam < 1.0) WriteStamina(ent, link, stam = Math.Min(1.0, stam + 0.25 * dt / Math.Max(5.0, spec.RecoverySec)));
-                    if (stam < 0.999) anyRecover = true;
-                    if (stam < minStam) minStam = stam;
+                    Breathe();
                     continue;
                 }
 
