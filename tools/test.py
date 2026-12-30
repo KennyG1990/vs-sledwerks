@@ -248,14 +248,17 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "restart", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "restart", "oldworld", "standalone", "interop", "all"])
     p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
+    p.add_argument("--old", help="for oldworld: a folder with atlasphysics.zip, ropewerks.zip, sledwerks.zip and SledRobot.zip of an older version")
     args = p.parse_args()
+    if "oldworld" in args.modes and not args.old:
+        p.error("oldworld needs --old FOLDER")
     modes = ["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
     parts = []
     for m in modes:
         parts += ["habits", "stops", "stumbles", "behind", "turns", "teamrun"] if m == "team" else [m]
-    plain = [m for m in parts if m not in ("restart", "standalone", "interop")]
+    plain = [m for m in parts if m not in ("restart", "oldworld", "standalone", "interop")]
     modes = [m for m in parts if m not in plain]
 
     robot_zip = build_all()
@@ -273,6 +276,21 @@ def main():
         if m == "restart":
             ok1, p1, f1, srv = run_robot_mode("restart_a", robot_zip)
             ok2, p2, f2, _ = run_robot_mode("restart_b", robot_zip, data_override=srv)
+            shutil.rmtree(srv[0], ignore_errors=True)
+            total_pass += p1 + p2
+            total_fail += f1 + f2
+            overall &= ok1 and ok2
+        elif m == "oldworld":
+            # the old version makes the world and saves it, then its mods go and today's open it
+            names = ("atlasphysics.zip", "ropewerks.zip", "sledwerks.zip", "SledRobot.zip")
+            srv = make_server_dir("oldworld", [Path(args.old) / n for n in names])
+            ok1, p1, f1, _ = run_robot_mode("restart_a", robot_zip, data_override=srv)
+            for n in names:
+                (srv[0] / "Mods" / n).unlink()
+            for z in (DIST / names[0], DIST / names[1], DIST / names[2], robot_zip):
+                shutil.copyfile(z, srv[0] / "Mods" / z.name)
+            shutil.rmtree(srv[0] / "Cache", ignore_errors=True)          # what the old version was unpacked to
+            ok2, p2, f2, _ = run_robot_mode("oldworld", robot_zip, data_override=srv)
             shutil.rmtree(srv[0], ignore_errors=True)
             total_pass += p1 + p2
             total_fail += f1 + f2
