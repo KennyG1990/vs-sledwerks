@@ -292,6 +292,7 @@ namespace SledWerks
                 if (byPlayer is IServerPlayer sp) world.Api.ModLoader.GetModSystem<SledTeamSystem>()?.UseHandlebarAboard(sp, body, cell, sneak);
                 return true;
             }
+            // Sneaking readies the sled whatever is in the hand: after the last part is laid, the next one is often still held.
             if (!sneak && byPlayer?.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Block != null) return false;
             if (world.Side != EnumAppSide.Server) return true;
             if (byPlayer is IServerPlayer serverPlayer)

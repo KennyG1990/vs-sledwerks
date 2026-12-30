@@ -98,7 +98,7 @@ namespace SledWerks
 
         /// <summary>
         /// The last word on every block that a player puts down. On top of a sled lies the big bag and nothing else, on the snow and under way alike.
-        /// A readied sled takes bags, and a bed or a stern where one has been taken out. It does not grow under way.
+        /// A readied sled takes bags, and a bed or a stern where one has been taken out, as long as its row still has another part or it lies between two rows. It does not grow under way.
         /// </summary>
         internal static bool Fits(IWorldAccessor world, Block block, BlockPos pos, out string why)
         {
@@ -117,7 +117,7 @@ namespace SledWerks
             var all = beds.Concat(sterns).ToList(); int at = Along(cell), row = Across(cell);
             bool goes = all.All(p => p.Y == cell.Y) && beds.Count > 0 && (block is BlockSledBed
                 ? at <= all.Max(Along) && at >= all.Min(Along) && row <= all.Max(Across) && row >= all.Min(Across) && sterns.All(p => Along(p) < at)
-                : at == beds.Min(Along) - 1 && row <= beds.Max(Across) && row >= beds.Min(Across) && sterns.All(p => Across(p) != row));
+                : at == (sterns.Count > 0 ? sterns.Min(Along) : beds.Min(Along) - 1) && row <= beds.Max(Across) && row >= beds.Min(Across) && sterns.All(p => Across(p) != row));
             if (!goes) why = "sledpart";
             return why == null;
         }
