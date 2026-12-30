@@ -85,17 +85,20 @@ namespace SledWerks
             return found;
         }
 
-        /// <summary>The bow of a wide sled has its bridle in the middle, and every rope that is tied to one of its halves comes to it. Null where the knot is right as it is.</summary>
+        /// <summary>Whether this is the high sled of an older version: its handlebar stands on a deck and is no stern.</summary>
+        internal static bool Old(ISubGridBody sled) => sled.GetBlockPositions().Any(c => sled.GetBlockCode(c.X, c.Y, c.Z) is { } code && code.StartsWith("sledwerks:sledhandlebar-", StringComparison.Ordinal) && !code.StartsWith("sledwerks:sledhandlebar-low", StringComparison.Ordinal));
+
+        /// <summary>The bow of a wide sled has its bridle in the middle of its front edge, and every rope that is tied to one of its halves comes to it. Null where the knot is right as it is.</summary>
         internal static RopeEnd Bridle(ISubGridBody sled, RopeEnd knot)
         {
             if (knot.Cell is not { } c || sled.GetBlockCode(c.X, c.Y, c.Z)?.Split('-') is not { Length: 4 } code || code[0] != "sledwerks:sledbed" || code[2] is not ("bowleft" or "bowright") || BlockFacing.FromCode(code[3]) is not { } ahead) return null;
-            var seam = (code[2] == "bowleft" ? ahead.GetCW() : ahead.GetCCW()).Normali; var at = knot.At.Clone(); if (seam.X != 0) at.X = c.X + .5 + seam.X * .5; else at.Z = c.Z + .5 + seam.Z * .5;
+            var seam = (code[2] == "bowleft" ? ahead.GetCW() : ahead.GetCCW()).Normali; var at = new Vec3d(c.X + .5 + (seam.X + ahead.Normali.X) * .5, c.Y + GameMath.Clamp(knot.At.Y - c.Y, .35, .65), c.Z + .5 + (seam.Z + ahead.Normali.Z) * .5);
             if (at.DistanceTo(knot.At) < .05) return null; var end = RopeEnd.ToBody(sled.Id, at, c); end.KnotFactor = knot.KnotFactor; return end;
         }
 
         /// <summary>
         /// The last word on every block that a player puts down. On top of a sled lies the big bag and nothing else, on the snow and under way alike.
-        /// A readied sled takes bags, and a bed or a stern where one is missing.
+        /// A readied sled takes bags, and a bed or a stern where one has been taken out, as long as its row still has another part or it lies between two rows. It does not grow under way.
         /// </summary>
         internal static bool Fits(IWorldAccessor world, Block block, BlockPos pos, out string why)
         {
@@ -104,14 +107,18 @@ namespace SledWerks
             var atlas = world.Api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
             if (atlas == null || !atlas.TryFindAboard(pos, out var sled, out var cell) || !sled.Tags.ContainsKey(SledTeamSystem.SledTag) || block is BlockSledBag) return true;
             if (block is not (BlockSledBed or BlockSledHandlebar { Low: true })) { why = "sledpart"; return false; }
-            int x0 = cell.X, x1 = cell.X, z0 = cell.Z, z1 = cell.Z; bool low = true;
+            var ahead = (sled.Tags.TryGetValue(SledTeamSystem.SledBowTag, out var bow) ? BlockFacing.FromCode(bow) : null)?.Normali ?? BlockFacing.NORTH.Normali;
+            int Along(BlockPos p) => p.X * ahead.X + p.Z * ahead.Z; int Across(BlockPos p) => p.Z * ahead.X - p.X * ahead.Z;
+            var beds = new List<BlockPos>(); var sterns = new List<BlockPos>();
             foreach (var c in sled.GetBlockPositions())
-            {
-                if (sled.GetBlockCode(c.X, c.Y, c.Z) is not { } code || code.StartsWith("sledwerks:sledbag-", StringComparison.Ordinal)) continue;
-                x0 = Math.Min(x0, c.X); x1 = Math.Max(x1, c.X); z0 = Math.Min(z0, c.Z); z1 = Math.Max(z1, c.Z); low &= c.Y == cell.Y;
-            }
-            bool alongX = sled.Tags.TryGetValue(SledTeamSystem.SledBowTag, out var bow) && bow is "east" or "west"; int wide = alongX ? z1 - z0 : x1 - x0, longest = alongX ? x1 - x0 : z1 - z0;
-            if (!low || wide >= MostRows || longest > MostBeds) why = "sledpart";
+                if (sled.GetBlockCode(c.X, c.Y, c.Z) is not { } code) continue;
+                else if (code.StartsWith("sledwerks:sledbed-", StringComparison.Ordinal)) beds.Add(c.Copy());
+                else if (code.StartsWith("sledwerks:sledhandlebar-", StringComparison.Ordinal)) sterns.Add(c.Copy());
+            var all = beds.Concat(sterns).ToList(); int at = Along(cell), row = Across(cell);
+            bool goes = all.All(p => p.Y == cell.Y) && beds.Count > 0 && (block is BlockSledBed
+                ? at <= all.Max(Along) && at >= all.Min(Along) && row <= all.Max(Across) && row >= all.Min(Across) && sterns.All(p => Along(p) < at)
+                : at == (sterns.Count > 0 ? sterns.Min(Along) : beds.Min(Along) - 1) && row <= beds.Max(Across) && row >= beds.Min(Across) && sterns.All(p => Across(p) != row));
+            if (!goes) why = "sledpart";
             return why == null;
         }
     }

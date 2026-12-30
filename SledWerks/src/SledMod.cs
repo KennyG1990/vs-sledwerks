@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AtlasCore.Api;
 using ProtoBuf;
 using Vintagestory.API.Client;
@@ -186,7 +187,7 @@ namespace SledWerks
         }
 
         /// <summary>Only the foremost one carries the bow, and in a wide sled each half has its own side.</summary>
-        void TakeShape(IWorldAccessor world, BlockPos pos)
+        internal void TakeShape(IWorldAccessor world, BlockPos pos)
         {
             string part = (world.BlockAccessor.GetBlock(pos.AddCopy(Side)) is BlockSledBed ahead && ahead.Side == Side ? "bed" : "bow") + SledShape.Half(world.BlockAccessor, pos, this);
             if (Variant["part"] == part || world.GetBlock(CodeWithVariant("part", part)) is not { } b) return;
@@ -198,7 +199,7 @@ namespace SledWerks
         public override Cuboidf[] GetSelectionBoxes(IBlockAccessor ba, BlockPos pos)
         {
             var own = base.GetSelectionBoxes(ba, pos); if (own is not { Length: 1 } || ba.GetBlock(pos.UpCopy()) is not BlockSledBag { Big: true, CollisionBoxes: { Length: > 0 } low }) return own;
-            return withBag ??= new[] { own[0], new Cuboidf(low[0].X1, own[0].Y2 - .1f, low[0].Z1, low[0].X2, 1, low[0].Z2) };
+            return withBag ??= new[] { own[0], new Cuboidf(low.Min(b => b.X1), own[0].Y2 - .1f, low.Min(b => b.Z1), low.Max(b => b.X2), 1, low.Max(b => b.Z2)) };          // with the roll behind it
         }
         static bool MeansTheBag(BlockSelection sel, BlockPos pos) => sel is { SelectionBoxIndex: 1 } && pos.Equals(sel.Position);
 
@@ -220,6 +221,8 @@ namespace SledWerks
             // Rope, harness, bags and snow hook are meant for the sled itself, not for what lies in it.
             string held = byPlayer?.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Collectible?.Code?.Domain;
             if (held is "ropewerks" or "sledwerks") return false;
+            // Whoever sneaks with a block in the hand wants to put it there. The game then says why it does not go, but only when nothing opens.
+            if (byPlayer?.Entity?.Controls.Sneak == true && byPlayer.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Block != null) return false;
             if (blockSel?.Position == null || !SledModSystem.MayUse(world, byPlayer, blockSel.Position)) return false;
             return world.BlockAccessor.GetBlockEntity(blockSel.Position) is BlockEntityOpenableContainer box && box.OnPlayerRightClick(byPlayer, blockSel);
         }
@@ -265,7 +268,7 @@ namespace SledWerks
         }
 
         /// <summary>Two sterns side by side have one long bar.</summary>
-        void TakeShape(IWorldAccessor world, BlockPos pos)
+        internal void TakeShape(IWorldAccessor world, BlockPos pos)
         {
             if (!Low) return; string build = "low" + SledShape.Half(world.BlockAccessor, pos, this);
             if (Variant["build"] == build || world.GetBlock(CodeWithVariant("build", build)) is not { } b) return;
@@ -291,6 +294,7 @@ namespace SledWerks
                 if (byPlayer is IServerPlayer sp) world.Api.ModLoader.GetModSystem<SledTeamSystem>()?.UseHandlebarAboard(sp, body, cell, sneak);
                 return true;
             }
+            // Sneaking readies the sled whatever is in the hand: after the last part is laid, the next one is often still held.
             if (!sneak && byPlayer?.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Block != null) return false;
             if (world.Side != EnumAppSide.Server) return true;
             if (byPlayer is IServerPlayer serverPlayer)
@@ -836,11 +840,12 @@ namespace SledWerks
                     {
                         double fx = fwd.X / fLen, fz = fwd.Z / fLen;
                         double rx = -fz, rz = fx;
+                        double lane = b.GetBlockPositions().Any(c => b.GetBlockCode(c.X, c.Y, c.Z)?.Contains("-lowleft-") == true) ? 0.81 : 0.31;          // where the runners are on a wide sled and on a narrow one
                         double trackY = Math.Floor(runnerAt.Y - 0.15) + 1.04;
                         for (int side = -1; side <= 1; side += 2)
                         {
-                            double tx = runnerAt.X - fx * 1.15 + rx * (side * 0.92);
-                            double tz = runnerAt.Z - fz * 1.15 + rz * (side * 0.92);
+                            double tx = runnerAt.X - fx * 1.15 + rx * (side * lane);
+                            double tz = runnerAt.Z - fz * 1.15 + rz * (side * lane);
                             var groove = new SimpleParticleProperties(
                                 2f, 3f,
                                 ColorUtil.ToRgba(185, 118, 146, 178),

@@ -244,7 +244,7 @@ namespace SledRobot
             foreach (var (z, half) in new[] { (0, "left"), (1, "right") })
             {
                 b.SetBlock(0, 0, z, $"sledwerks:sledhandlebar-low{half}-east");
-                foreach (var (x, part) in new[] { (1, "bed"), (2, "bow") }) b.SetBlock(x, 0, z, $"sledwerks:sledbed-{shoe}-{part}{half}-east", Load(iron, (ingots + bed++) / 4));
+                foreach (var (x, part) in new[] { (1, "bed"), (2, "bow") }) b.SetBlock(x, 0, z, $"sledwerks:sledbed-{shoe}-{part}{half}-east", Load(iron, (ingots + bed++) / 4, Id($"sledwerks:sledbed-{shoe}-{part}{half}-east")));
             }
             for (int x = 0; mixedNormalBottom && x < 3; x++) b.SetBlock(x, 0, 2, "game:planks-oak-we");
             var mid = b.LocalCenterOfMass; b.SetPose(pos.AddCopy(mid.X - 1.5, mid.Y - 1, mid.Z - 1), new AtlasQuatD(0, 0, 0, 1));
@@ -256,10 +256,10 @@ namespace SledRobot
         }
 
         /// <summary>What a bed with so many of a thing in it writes down.</summary>
-        byte[] Load(ItemStack of, int much)
+        byte[] Load(ItemStack of, int much, int bedId)
         {
             var inv = new InventoryGeneric(8, "sled-load", null, sapi); for (int i = 0; i < 8 && much > 0; i++, much -= of.Collectible.MaxStackSize) { inv[i].Itemstack = of.Clone(); inv[i].Itemstack.StackSize = Math.Min(of.Collectible.MaxStackSize, much); }
-            var all = new TreeAttribute(); var bed = new TreeAttribute(); inv.ToTreeAttributes(all); bed["inventory"] = all; return bed.ToBytes();
+            var all = new TreeAttribute(); var bed = new TreeAttribute(); inv.ToTreeAttributes(all); bed["inventory"] = all; bed.SetInt("forBlockId", bedId); return bed.ToBytes();
         }
 
         /// <summary>The high sled of 0.1.0-rc.2. Worlds of that version still have it.</summary>
@@ -368,9 +368,19 @@ namespace SledRobot
             {
                 var c = Cell(b, "sledwerks:sledbag-back"); RopeEnd On(double up, double z, BlockPos cell) { var e = RopeEnd.ToBody(b.Id, new Vec3d(c.X + .5, c.Y + up, c.Z + z), cell); e.KnotFactor = .65; return e; }
                 var r = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-" + kind, Texture = "ropewerks:rope/" + kind, Thickness = .07, KgPerBlock = .3, Breaks = tons * 9810, Stretch = .08, Grip = RopeGrip.Rope }, On(-.62, .02, c.DownCopy()), On(-.62, .98, c.DownCopy()), 6, 10);
-                foreach (double z in new[] { .16, .84 }) atlas.AddRopeGuide(r.Id, new RopeGuide { At = On(.32, z, c), Friction = .25 }); atlas.SetRopeLength(r.Id, 2.6, 10); return r;
+                foreach (double z in new[] { .13, .87 }) atlas.AddRopeGuide(r.Id, new RopeGuide { At = On(.06, z, c), Friction = .25 }); atlas.SetRopeLength(r.Id, 2.15, 10); return r;
             }
 
+            // who points at the bag means the bag, at its roll as well, whichever way the sled faces
+            var missed = new List<string>(); var lies0 = new BlockPos(ox, ty + 1, oz, 0);
+            foreach (var f in BlockFacing.HORIZONTALS)
+            {
+                ba.SetBlock(Id("sledwerks:sledbed-iron-bed-" + f.Code), lies0); ba.SetBlock(Id("sledwerks:sledbag-back-on-" + f.Code), lies0.UpCopy());
+                var seen = ba.GetBlock(lies0).GetSelectionBoxes(ba, lies0); var fills = ba.GetBlock(lies0.UpCopy()).CollisionBoxes;
+                if (seen is not { Length: 2 } || fills is not { Length: 2 } || fills.Any(q => q.X1 < seen[1].X1 - .001 || q.X2 > seen[1].X2 + .001 || q.Z1 < seen[1].Z1 - .001 || q.Z2 > seen[1].Z2 + .001)) missed.Add($"{f.Code}: {seen?.Length} places on the bed, {fills?.Length} boxes of the bag");
+                ba.SetBlock(0, lies0.UpCopy()); ba.SetBlock(0, lies0);
+            }
+            Check("pointing at the back bag or its roll means the bag, whichever way the sled faces", missed.Count == 0, missed.Count == 0 ? "all four" : string.Join("; ", missed)); yield return .5;
             var one = Build(oz, true, false, false); var bare = Build(oz + 8, false, false, false); yield return 1; Check("a side bag goes along with the sled", one != null && one.BlockCount == 4 && On(one).Kg > 0, $"{one?.BlockCount} blocks, the bag {On(one).Kg:0.0} kg"); if (one == null) yield break;
             double kg0 = one.Mass; var mid0 = one.WeightAt.Clone(); Fill(one, "sledwerks:sledbag-side", 2, 16); yield return 2; double kg1 = one.Mass; double bedZ = Cell(one, "sledwerks:sledbed").Z + .5;
             Check("what lies in it counts with its real weight, on its side", kg1 - kg0 > 20 && one.WeightAt.Z - bedZ > .2 && Math.Abs(On(one).Kg - 2 - (kg1 - kg0)) < 1, $"{kg0:0} kg, with 32 iron ingots {kg1:0} kg, the middle of the weight {one.WeightAt.Z - bedZ:0.00} to the side (was {mid0.Z - bedZ:0.00}), the bag {On(one).Kg:0} kg");
@@ -511,7 +521,7 @@ namespace SledRobot
             const string Bed = "sledwerks:sledbed-iron-bed-north", Stern = "sledwerks:sledhandlebar-low-north", Back = "sledwerks:sledbag-back-lying-north", Side = "sledwerks:sledbag-side-lying-north", Plank = "game:planks-oak-we";
 
             // the second row is put down by somebody who stands beside the sled and looks across it
-            Face(BlockFacing.EAST); for (int x = 3; x >= 1; x--) Put(x, 0, 0, Bed); Put(0, 0, 0, Stern); string narrow = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 0))); Face(BlockFacing.NORTH); for (int x = 3; x >= 1; x--) Put(x, 0, 1, Bed); Put(0, 0, 1, Stern);
+            Face(BlockFacing.EAST); for (int x = 3; x >= 1; x--) Put(x, 0, 0, Bed); Put(0, 0, 0, Stern); string narrow = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 0))); Face(BlockFacing.NORTH); for (int x = 3; x >= 1; x--) Put(x, 0, 1, Bed); Put(0, 0, 1, Stern); yield return .2;          // the game tells the neighbours with the next tick
             string left = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 0))), right = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 1)));
             Check("two rows of beds become one wide sled that points one way", narrow == "sledhandlebar-low-east sledbed-iron-bed-east sledbed-iron-bed-east sledbed-iron-bow-east" && left == "sledhandlebar-lowleft-east sledbed-iron-bedleft-east sledbed-iron-bedleft-east sledbed-iron-bowleft-east" && right == left.Replace("left", "right"), $"one row: {narrow}; then left: {left}; right: {right}");
             string third = Put(2, 0, 2, Bed), sternToo = Put(0, 0, 2, Stern); Face(BlockFacing.EAST); for (int x = 0; x < 5; x++) Put(20 + x, 0, 0, Bed); string sixth = Put(25, 0, 0, Bed);
@@ -524,8 +534,8 @@ namespace SledRobot
             Set(3, 0, -1, "game:rock-granite"); Set(3, 1, -1, "game:rock-granite"); Set(4, 0, 0, Plank); bool ready = sleds.LaunchSled(man.Player, new BlockPos(ox, y, oz, 0), out var sled); yield return .5; if (!ready) { Check("a wide sled is readied", false, string.Join(" ", man.Told)); yield break; }
             var cells = sled.GetBlockPositions().Select(c => (c.X, c.Y, c.Z, Code: sled.GetBlockCode(c.X, c.Y, c.Z))).ToList(); var own = cells.Where(c => !c.Code.Contains("sledbag")).ToList(); double High((int X, int Y, int Z, string Code) c) => c.Y + sapi.World.GetBlock(new AssetLocation(c.Code)).CollisionBoxes.Max(q => q.Y2); double deck = own.Where(c => c.Code.Contains("sledbed")).Max(High), top = own.Max(High);
             Check("readied it is two wide, four long and knee high, and takes nothing along that is not its own", own.Count == 8 && cells.Count == 11 && own.All(c => c.Y == 0) && deck < .5 && top <= 1.01 && Is(3, 0, -1) == "rock-granite" && Is(3, 1, -1) == "rock-granite" && Is(4, 0, 0) == "planks-oak-we", $"{own.Count} parts and {cells.Count - own.Count} bags, {sled.Mass:0} kg, the bed {deck:0.00} high, the bar {top:0.00}; the wall and the post still stand {Is(3, 0, -1)} {Is(4, 0, 0)}");
-            string Aboard(int x, int up, int z, string code) => PutAt(atlas.LivePos(sled.Id, x, up, z), code); string a1 = Aboard(1, 1, 1, Plank), a2 = Aboard(1, 1, 1, "game:chest-east"), a3 = Aboard(2, 0, 2, Plank), a4 = Aboard(2, 0, 2, Bed), a5 = Aboard(4, 0, 0, Plank), a6 = Aboard(3, 1, 0, Back); ba.SetBlock(0, atlas.LivePos(sled.Id, 0, 0, 1)); yield return .5; int without = sled.BlockCount; string a7 = Aboard(0, 0, 1, Stern); yield return .5;
-            Check("nothing is built onto a readied sled but bags, and a part that is missing goes back", a1 == "sledtop" && a2 == "sledtop" && a3 == "sledpart" && a4 == "sledpart" && a5 == "sledpart" && a6 == "" && a7 == "" && without == 11 && sled.BlockCount == 12, $"planks on it '{a1}', a chest '{a2}', planks beside it '{a3}', a third row '{a4}', planks before it '{a5}', a bag '{a6}'; a stern taken off, {without} left, put back '{a7}', {sled.BlockCount}");
+            string Aboard(int x, int up, int z, string code) => PutAt(atlas.LivePos(sled.Id, x, up, z), code); string a1 = Aboard(1, 1, 1, Plank), a2 = Aboard(1, 1, 1, "game:chest-east"), a3 = Aboard(2, 0, 2, Plank), a4 = Aboard(2, 0, 2, Bed), a5 = Aboard(4, 0, 0, Plank), a6 = Aboard(3, 1, 0, Back), a8 = Aboard(-1, 0, 0, Bed), a9 = Aboard(4, 0, 1, Bed), a10 = Aboard(4, 0, 1, Stern); ba.SetBlock(0, atlas.LivePos(sled.Id, 0, 0, 1)); yield return .5; int without = sled.BlockCount; string a7 = Aboard(0, 0, 1, Stern); yield return .5;
+            Check("nothing is built onto a readied sled but bags, and a part that is missing goes back", a1 == "sledtop" && a2 == "sledtop" && a3 == "sledpart" && a4 == "sledpart" && a5 == "sledpart" && new[] { a8, a9, a10 }.All(q => q == "sledpart") && a6 == "" && a7 == "" && without == 11 && sled.BlockCount == 12, $"planks on it '{a1}', a chest '{a2}', planks beside it '{a3}', a third row '{a4}', planks before it '{a5}', a bed behind it '{a8}' and before it '{a9}', a stern before it '{a10}', a bag '{a6}'; a stern taken off, {without} left, put back '{a7}', {sled.BlockCount}");
 
             // builds that are no sled. They stay what they are
             string Try(int x, int z) { man.Told.Clear(); int had = atlas.GetAllBodies().Count(); bool made = sleds.LaunchSled(man.Player, new BlockPos(ox + x, y, oz + z, 0), out _) || atlas.GetAllBodies().Count() != had; return made ? "a sled" : man.Told.LastOrDefault() ?? "nothing said"; }
@@ -533,6 +543,19 @@ namespace SledRobot
             Row(0, 12, 3, "left"); Row(0, 13, 2, "right"); Row(0, 18, 0); Row(0, 24, 2); Set(1, 1, 24, "game:chest-east"); Row(0, 30, 2); Row(0, 31, 2); Row(0, 32, 2); Row(0, 38, 6); OldSled(ox, y, oz + 44, (x, yy, z, code) => ba.SetBlock(Id(code), new BlockPos(x, yy, z, 0)));
             string uneven = Try(0, 12), noBed = Try(0, 18), high = Try(0, 24), three = Try(0, 30), six = Try(0, 38); man.Told.Clear(); bool oldOne = sleds.LaunchSled(man.Player, new BlockPos(ox, y + 2, oz + 45, 0), out _); string old = man.Told.LastOrDefault();
             Check("what is no sled is not readied, and the driver is told why", uneven == "sledwerks-sled-uneven" && noBed == "sledwerks-sled-nobed" && high == "sledwerks-sled-ontop" && three == "sledwerks-sled-uneven" && six == "sledwerks-sled-long" && !oldOne && old == "sledwerks-sled-old" && Is(1, 1, 24) == "chest-east", $"one bed too few: {uneven}; a stern alone: {noBed}; a chest on it: {high}; three rows: {three}; six beds: {six}; the old high sled: {old}");
+
+            // loaded while it was narrow, made wide, and parked in every direction: left stays left, and each bed keeps what is in it
+            Face(BlockFacing.EAST); for (int x = 2; x >= 1; x--) Put(60 + x, 0, 20, Bed); Put(60, 0, 20, Stern); void Iron(int z, int much) { var box = (BlockEntityContainer)ba.GetBlockEntity(new BlockPos(ox + 61, y, oz + z, 0)); box.Inventory[0].Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:ingot-iron")), much); box.Inventory[0].MarkDirty(); box.MarkDirty(true); }
+            Iron(20, 7); for (int x = 2; x >= 1; x--) Put(60 + x, 0, 21, Bed); Put(60, 0, 21, Stern); Iron(21, 3); var stern = new BlockPos(ox + 60, y, oz + 20, 0); string turned = ""; bool same = true;
+            for (int k = 0; k < 4 && same; k++)
+            {
+                same = sleds.LaunchSled(man.Player, stern, out var t4); if (!same) { turned += " not readied"; break; } yield return .6; double half = k * Math.PI / 4; t4.SetPose(t4.Position.AddCopy(0, .1, 0), new AtlasQuatD(0, Math.Sin(half), 0, Math.Cos(half))); yield return 1.5; same = sleds.ParkSled(man.Player, t4); yield return .4;
+                BlockPos l = null, r = null; ba.WalkBlocks(new BlockPos(ox + 52, y - 1, oz + 12, 0), new BlockPos(ox + 70, y + 2, oz + 30, 0), (b, x, yy, z) => { if (b.Code?.Path.StartsWith("sledhandlebar-lowleft-") == true) l = new BlockPos(x, yy, z, 0); if (b.Code?.Path.StartsWith("sledhandlebar-lowright-") == true) r = new BlockPos(x, yy, z, 0); });
+                if (l == null || r == null) { turned += $" turn {k}: left {l != null}, right {r != null}"; same = false; break; }
+                var to = ((BlockSledHandlebar)ba.GetBlock(l)).Side; int In(BlockPos p) => ba.GetBlockEntity(p.AddCopy(to)) is BlockEntityContainer box ? box.Inventory[0].StackSize : -1; string Codes(BlockPos p) => string.Join(" ", Enumerable.Range(0, 3).Select(n => ba.GetBlock(p.AddCopy(to.Normali.X * n, 0, to.Normali.Z * n)).Code.Path));
+                same &= l.AddCopy(to.GetCW()).Equals(r) && In(l) == 7 && In(r) == 3 && Codes(l) == $"sledhandlebar-lowleft-{to.Code} sledbed-iron-bedleft-{to.Code} sledbed-iron-bowleft-{to.Code}" && Codes(r) == Codes(l).Replace("left", "right"); turned += $" {to.Code} {In(l)}/{In(r)}"; stern = l;
+            }
+            Check("a wide sled is parked in every direction, left stays left, and each bed keeps what is in it", same && new[] { "east", "north", "west", "south" }.All(turned.Contains), $"iron in the left and the right bed after each turn:{turned}");
 
             // parked right beside another sled, the two would become one
             Row(40, 60, 2); bool up = sleds.LaunchSled(man.Player, new BlockPos(ox + 40, y, oz + 60, 0), out var guest); yield return .5; Row(40, 61, 2); for (int x = 0; x < 3; x++) ba.TriggerNeighbourBlockUpdate(new BlockPos(ox + 40 + x, y, oz + 61, 0)); bool parked = up && sleds.ParkSled(man.Player, guest); yield return .3; var bars = new List<BlockPos>(); ba.WalkBlocks(new BlockPos(ox + 34, y, oz + 55, 0), new BlockPos(ox + 48, y + 1, oz + 67, 0), (b, x, yy, z) => { if (b.Code?.Path.StartsWith("sledhandlebar-") == true) bars.Add(new BlockPos(x, yy, z, 0)); });
@@ -929,6 +952,16 @@ namespace SledRobot
                 Despawn(hares.Select(h => (Entity)h.Hare)); Off(young, old, held); yield return 0.2;
             }
 
+            // a hook right at the stern, one under the beds, and one before the bow that the sled is pulled across: each is pulled as far as its line lets it, the line comes tight and holds, and never throws the sled about
+            {
+                var set = new[] { (Where: "at the stern", X: 12, Lane: 1, Far: .2), (Where: "under the beds", X: 14, Lane: 3, Far: 3.5), (Where: "before the bow", X: 16, Lane: 5, Far: 7.5) }.Select(h => { var t = Team("hook-" + h.X, x0 + 14, ty, Lane(h.Lane), 5); return (h.Where, h.Far, t.Sled, t.Wolves, t.Team, Line: sleds.StakeSnowHook(null, null, new BlockPos(x0 + h.X, ty, (int)Math.Floor(Lane(h.Lane)), 0), explicitBody: t.Sled), From: t.Sled.Position.Clone()); }).ToArray();
+                var fastest = new double[set.Length]; var hardest = new double[set.Length]; yield return 0.3; foreach (var h in set) sleds.CommandTeam(h.Sled.Id, pace: 1, headingRad: 0.0, braked: false);
+                for (int i = 0; i < 160; i++) { yield return 0.05; for (int k = 0; k < set.Length; k++) { fastest[k] = Math.Max(fastest[k], set[k].Sled.LinearVelocity.Length()); hardest[k] = Math.Max(hardest[k], set[k].Line?.Tension ?? 1e9); } }
+                bool Holds(int k) => set[k].Line != null && atlas.GetRope(set[k].Line.Id) != null && set[k].Team.SnowHooked && fastest[k] < 4 && hardest[k] > 100 && hardest[k] < SledTeamSystem.SnowHookSpec.Breaks && set[k].Sled.Position.DistanceTo(set[k].From) is var gone && gone > set[k].Far && gone < 2 * set[k].Line.Length + 0.3;
+                Check("a snow hook at the stern, under the beds or before the bow holds, and its line neither tears nor throws the sled", Enumerable.Range(0, set.Length).All(Holds), string.Join("; ", set.Select((h, k) => $"{h.Where}: holds {Holds(k)}, line {h.Line?.Length:0.0}, moved {h.Sled.Position.DistanceTo(h.From):0.0}, at most {fastest[k]:0.0} blocks/s and {hardest[k]:0} N")));
+                foreach (var h in set) Off((h.Sled, h.Wolves, h.Team)); yield return 0.2;
+            }
+
             // six pairs at once: two that turn, a hungry one and a fed one, one before a gap, one that runs as fast as it can
             {
                 var turn2 = Team("turn-2", x0 + 14, ty, Lane(4), 2); var turn10 = Team("turn-10", x0 + 14, ty, Lane(5), 10); var hungry = Team("hungry", x0 + 14, ty, Lane(0), 5); var fed = Team("fed", x0 + 14, ty, Lane(1), 5); var gap = Team("gap", x0 + 14, ty, Lane(2), 5); var fast = Team("fast", x0 + 14, ty, Lane(3), 5);
@@ -1122,16 +1155,16 @@ namespace SledRobot
 
                 // the same at the bar, and for whoever hitches one more to a team that is already there
                 var cell = Bar; var second = SpawnAnimal("game:wolf-eurasian-adult-male", x0 + 19, ty + 1.05, Lane(6) + 1.5, 2);
-                bool Bar(Somebody p)
+                bool Drives(Somebody p)
                 {
                     p.Body.Pos.SetPos(sled.LocalToWorld(AtBar)); sleds.UseHandlebarAboard(p.Player, sled, cell, false); bool has = sleds.GetTeam(sled.Id)?.DriverUid == p.Player.PlayerUID;
                     if (has) sleds.UseHandlebarAboard(p.Player, sled, cell, false); return has;
                 }
                 void Clear() { sleds.UnhitchGangline(null, wolf); sleds.UnhitchGangline(null, second); if (second.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) sleds.Unharness(null, second); }
-                Seen(0); other.Group = 0; other.Told.Clear(); Again(own); bool empty = Bar(other); sleds.HitchGangline(own.Player, wolf, sled, bridle); bool drives = Bar(other); int toldBar = other.Told.Count(c => c == "sledwerks-team-not-yours");
-                sleds.TryHarness(other.Player, second, null); bool joins = sleds.HitchGangline(other.Player, second, sled, bridle) != null; bool ownDrives = Bar(own) && Bar(own);
+                Seen(0); other.Group = 0; other.Told.Clear(); Again(own); bool empty = Drives(other); sleds.HitchGangline(own.Player, wolf, sled, bridle); bool drives = Drives(other); int toldBar = other.Told.Count(c => c == "sledwerks-team-not-yours");
+                sleds.TryHarness(other.Player, second, null); bool joins = sleds.HitchGangline(other.Player, second, sled, bridle) != null; bool ownDrives = Drives(own) && Drives(own);
                 Check("a stranger drives an empty sled, but not somebody else's team, and hitches no wolf into it", empty && !drives && !joins && toldBar == 1 && other.Told.Count(c => c == "sledwerks-team-not-yours") == 2 && ownDrives, $"stranger: takes the bar without a team {empty}, with one {drives}, hitches a wolf of their own to it {joins}. Whoever put the harness on takes the bar, lets go and takes it again {ownDrives}");
-                Clear(); Again(own, 7); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null, both = Bar(other) && Bar(own);
+                Clear(); Again(own, 7); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null, both = Drives(other) && Drives(own);
                 Check("two of one group hitch their wolves to one sled, and both drive it", together && both, $"hitched together {together}, both take the bar {both}"); Clear();
                 Despawn(new[] { wolf, second });
             }
@@ -1582,7 +1615,7 @@ namespace SledRobot
             {
                 foreach (var c in loaded.GetBlockPositions().Where(c => loaded.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag")).ToList()) { var box = ba.GetBlockEntity(atlas.LivePos(loaded.Id, c.X, c.Y, c.Z)) as BlockEntityContainer; box.Inventory[0].Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:ingot-iron")), c.Y > 0 ? 16 : 6); box.Inventory[0].MarkDirty(); box.MarkDirty(true); }
                 var on = loaded.GetBlockPositions().First(c => loaded.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag-back")).Copy(); RopeEnd At(double up, double z, BlockPos cell) { var e = RopeEnd.ToBody(loaded.Id, new Vec3d(on.X + .5, on.Y + up, on.Z + z), cell); e.KnotFactor = .65; return e; }
-                var over = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-flax", Texture = "ropewerks:rope/flax", Thickness = .07, KgPerBlock = .35, Breaks = 39240, Stretch = .08, Grip = RopeGrip.Rope }, At(-.62, .02, on.DownCopy()), At(-.62, .98, on.DownCopy()), 6, 10); foreach (double z in new[] { .16, .84 }) atlas.AddRopeGuide(over.Id, new RopeGuide { At = At(.32, z, on), Friction = .25 }); atlas.SetRopeLength(over.Id, 2.6, 10); yield return 1.5;
+                var over = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-flax", Texture = "ropewerks:rope/flax", Thickness = .07, KgPerBlock = .35, Breaks = 39240, Stretch = .08, Grip = RopeGrip.Rope }, At(-.62, .02, on.DownCopy()), At(-.62, .98, on.DownCopy()), 6, 10); foreach (double z in new[] { .13, .87 }) atlas.AddRopeGuide(over.Id, new RopeGuide { At = At(.06, z, on), Friction = .25 }); atlas.SetRopeLength(over.Id, 2.15, 10); yield return 1.5;
                 loaded.SetTag("sld.bags", FormattableString.Invariant($"{loaded.Mass:R}")); Check("a loaded sled with a rope over its bag is there to be saved", sleds.BagsOf(loaded.Id).Count() == 2 && sleds.BagsOf(loaded.Id).Sum(b => b.Straps) == 1, $"{sleds.BagsOf(loaded.Id).Count()} bags, {sleds.BagsOf(loaded.Id).Sum(b => b.Straps)} strap, {loaded.Mass:0} kg");
             }
             else Check("a loaded sled with a rope over its bag is there to be saved", false, "no sled");
@@ -1598,19 +1631,28 @@ namespace SledRobot
         {
             var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int tx = sp.X + 24, tz = sp.Z + 24;
             foreach (var w in EnsureChunks(tx - 16, tx + 120, 10, tz - 16, tz + 24)) yield return w; for (int w = 0; w < 50 && atlas.GetAllBodies().Count == 0; w++) yield return .1; yield return 1.2;
-            ISubGridBody Of(string tag) => atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey(tag)); ISubGridBody sled = Of("sld.savepose"), solo = Of("sld.solo"); var team = sled == null ? null : sleds.GetTeam(sled.Id);
+            ISubGridBody Of(string tag) => atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey(tag)); ISubGridBody sled = Of("sld.savepose"), solo = Of("sld.solo");
             double off = sled?.Tags["sld.savepose"].Split(';') is { Length: 3 } s ? sled.Position.DistanceTo(double.Parse(s[0], CultureInfo.InvariantCulture), double.Parse(s[1], CultureInfo.InvariantCulture), double.Parse(s[2], CultureInfo.InvariantCulture)) : 999;
             Check("both sleds of the old world are there, where they were left", sled != null && solo != null && off < .4 && sled.BlockCount == 16, $"sled {sled != null}, the one without a team {solo != null}, {off:0.00} blocks off, {sled?.BlockCount} of 16 blocks"); if (sled == null) yield break;
-            string unknown = string.Join(" ", new[] { "gangline", "sledharness", "snowhook" }.Where(c => sapi.World.GetItem(new AssetLocation("sledwerks", c)) == null)); var wolves = team?.Traces.Select(l => sapi.World.GetEntityById(l.EntityId) as EntityAgent).Where(e => e != null).ToList() ?? new(); foreach (var w in wolves) Drive(w);
-            Check("four wolves are still in harness on their old towlines, the claw is down, both hooks hold", wolves.Count == 4 && wolves.All(e => e.Alive && e.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) && team.Braked && team.SnowHooked && sleds.GetTeam(solo?.Id ?? default)?.SnowHooked == true && unknown == "", $"{wolves.Count} of 4 wolves, claw {team?.Braked}, hook {team?.SnowHooked}, the other hook {sleds.GetTeam(solo?.Id ?? default)?.SnowHooked}, items that are gone: '{unknown}'");
+            // its team was tied to it when the old version was last closed
+            bool Tied(Entity e) => atlas.Ropes.Any(r => r.A.Tie == RopeTie.Entity && r.A.EntityId == e.EntityId || r.B.Tie == RopeTie.Entity && r.B.EntityId == e.EntityId); List<EntityAgent> wolves = new(); for (int k = 0; k < 50 && (wolves.Count < 4 || wolves.Any(Tied)); k++) { yield return .1; wolves = sapi.World.GetEntitiesAround(sled.Position, 40, 20, e => e.Alive && e.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)).OfType<EntityAgent>().ToList(); } foreach (var w in wolves) Drive(w);
+            string unknown = string.Join(" ", new[] { "gangline", "sledharness", "snowhook" }.Where(c => sapi.World.GetItem(new AssetLocation("sledwerks", c)) == null)); var team = sleds.GetTeam(sled.Id);
+            Check("the four wolves of the high sled are let go and still wear their harness, the claw is down, both hooks hold", wolves.Count == 4 && !wolves.Any(Tied) && (team == null || team.Traces.Count == 0) && sled.GetSignal("brake") > .5 && team?.SnowHooked == true && sleds.GetTeam(solo?.Id ?? default)?.SnowHooked == true && unknown == "", $"{wolves.Count} of 4 wolves, {wolves.Count(Tied)} still tied, claw {sled.GetSignal("brake"):0}, hook {team?.SnowHooked}, the other hook {sleds.GetTeam(solo?.Id ?? default)?.SnowHooked}, items that are gone: '{unknown}'"); if (wolves.Count < 4) yield break;
+            var lines = atlas.Ropes.Where(r => r.Spec?.Kind == SledTeamSystem.SnowHookKind).ToList(); int At(ISubGridBody b) => lines.Count(r => b != null && (r.A.Tie == RopeTie.Body ? r.A.BodyId : r.B.BodyId) == b.Id);
+            Check("the hooks of the old world have one straight line each, from the stern of their own sled", lines.Count == 2 && lines.All(r => r.Spec.Straight) && At(sled) == 1 && At(solo) == 1, $"{lines.Count} lines, {lines.Count(r => r.Spec.Straight)} of them straight, {At(sled)} at the one sled and {At(solo)} at the other");
             BuildPad(tx + 25, tx + 110, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(tx + 22, 0, tz, 0)), tz - 6, tz + 14, "game:snowblock"); yield return .2;
             Check("and no darkness makes them vanish any more", wolves.All(e => e.GetBehavior<EntityBehaviorDespawn>()?.DespawnSeconds > 1e6), string.Join("/", wolves.Select(e => $"{e.GetBehavior<EntityBehaviorDespawn>()?.DespawnSeconds:0}")));
 
             // nobody drives the high sled any more. It turns back into blocks, and those into what they were made of
             var man = Person("finder", 995310); var ba = sapi.World.BlockAccessor; BlockPos bar = sled.GetBlockPositions().First(c => sled.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledhandlebar")).Copy(); man.Body.Pos.SetPos(sled.LocalToWorld(new Vec3d(bar.X, bar.Y, bar.Z + .5)));
-            sleds.UseHandlebarAboard(man.Player, sled, bar, false); bool refused = sleds.GetTeam(sled.Id)?.DriverUid == null && man.Told.Contains("sledwerks-sled-old-ready"); bool off4 = wolves.All(w => sleds.UnhitchGangline(man.Player, w)); sleds.PullSnowHook(man.Player, sled); var at = sled.Position.Clone(); sleds.UseHandlebarAboard(man.Player, sled, bar, true); yield return .5;
+            sleds.UseHandlebarAboard(man.Player, sled, bar, false); bool refused = sleds.GetTeam(sled.Id)?.DriverUid == null && man.Told.Contains("sledwerks-sled-old-ready");
+            // tied to it once more, with the old towline and with a coil: neither holds a wolf there. Its harness comes off by hand, and the others go before a new sled
+            bool noLine = sleds.HitchGangline(man.Player, wolves[0], sled, new Vec3d(3, 1, 1.5)) == null; var coil = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-flax", Texture = "ropewerks:rope/flax", Thickness = .07, KgPerBlock = .35, Breaks = 39240, Stretch = .08, Grip = RopeGrip.Rope }, RopeEnd.ToBody(sled.Id, new Vec3d(3, 1.4, 1.5), new BlockPos(2, 1, 1, 0)), RopeEnd.ToEntity(wolves[0].EntityId, new Vec3d(0, .65, 0), 0), 9, 10); yield return 1.5; var left = atlas.GetRope(coil.Id); bool loose = left != null && left.A.Tie == RopeTie.Loose && left.B.Tie == RopeTie.Entity;
+            bool bare = sleds.Unharness(man.Player, wolves[0]) && man.Bar.Any(q => q.Itemstack?.Collectible?.Code?.ToString() == "sledwerks:sledharness"); atlas.RemoveRope(coil.Id); var fresh = MakeSled("fresh", new Vec3d(tx + 34, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(tx + 34, 0, tz + 4, 0)) + 2, tz + 4)); for (int n = 1; n < 4; n++) { wolves[n].TeleportToDouble(tx + 37 + n, fresh.Position.Y + .2, tz + 4 + (n % 2 == 0 ? -.8 : .8)); yield return .2; sleds.HitchGangline(man.Player, wolves[n], fresh, Bridle, BowCell); } yield return 1.5; int before = sleds.GetTeam(fresh.Id)?.Traces.Count ?? 0;
+            Check("a wolf of the old team cannot be tied to the high sled again, gives its harness back, and the others go before a new sled", noLine && loose && bare && before == 3, $"towline refused {noLine}, the coil has let go of the sled {loose}, harness in the hand {bare}, {before} of 3 before the new sled"); Despawn(wolves); atlas.RemoveBody(fresh.Id);
+            sleds.PullSnowHook(man.Player, sled); var at = sled.Position.Clone(); sleds.UseHandlebarAboard(man.Player, sled, bar, true); yield return .5;
             var parts = new List<BlockPos>(); ba.WalkBlocks(new BlockPos((int)at.X - 6, (int)at.Y - 4, (int)at.Z - 6, 0), new BlockPos((int)at.X + 6, (int)at.Y + 5, (int)at.Z + 6, 0), (b, x, y, z) => { if (b.Code?.Domain == "sledwerks") parts.Add(new BlockPos(x, y, z, 0)); }); var top = parts.FirstOrDefault(q => ba.GetBlock(q).Code.Path.StartsWith("sledhandlebar"));
-            bool again = top != null && sleds.LaunchSled(man.Player, top, out _); Check("the high sled of the old world cannot be driven, turns back into blocks, and cannot be readied again", refused && off4 && atlas.GetBody(sled.Id) == null && parts.Count == 16 && !again && man.Told.Contains("sledwerks-sled-old"), $"the bar refused {refused}, wolves unhitched {off4}, {parts.Count} of 16 blocks on the snow, readied again {again}");
+            bool again = top != null && sleds.LaunchSled(man.Player, top, out _); Check("the high sled of the old world cannot be driven, turns back into blocks, and cannot be readied again", refused && atlas.GetBody(sled.Id) == null && parts.Count == 16 && !again && man.Told.Contains("sledwerks-sled-old"), $"the bar refused {refused}, {parts.Count} of 16 blocks on the snow, readied again {again}");
             foreach (var q in parts) ba.BreakBlock(q, null); yield return .6; int Lying(string item) => sapi.World.GetEntitiesAround(at, 14, 10, e => e is EntityItem i && i.Itemstack?.Collectible?.Code?.ToString() == item).Sum(e => ((EntityItem)e).Itemstack.StackSize);
             int planks = Lying("game:plank-oak"), rods = Lying("game:rod-iron"), hide = Lying("game:leather-normal-plain"), copper = Lying("game:rod-copper"); Check("and its parts give back what they were made of", planks == 25 && rods == 6 && hide == 1 && copper == 1, $"{planks} of 25 planks, {rods} of 6 iron rods, {hide} of 1 leather, {copper} of 1 copper rod");
             ClearWorld();

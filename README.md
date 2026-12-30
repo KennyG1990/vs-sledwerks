@@ -35,6 +35,7 @@ Vintage Story has no dogs. It has wolves, and that is how it started in real lif
 2. **Feed it from your hand.** Hold raw meat and right-click the pup. After the first mouthful it stops running from you. It is hungry again after half a day.
 3. **Five meals**, and it trusts people for good. A pup grows up in two weeks.
 4. **Grown up**, it does not hunt people, follows on a rope and takes the harness. Hit it, and it bites back, in harness too. In a dark barn it stays, where the game lets other animals vanish.
+5. **No sled right now?** A wolf in harness waits where it stands, so tie it to the next sled, or lead it home on a rope. Sneak + right-click with an empty hand takes the harness off, and it is back in your hand. A wolf of the first generations hunts people again without it, one raised by hand does not.
 
 Wolves bred to generation 2 take the harness too. The first generations still hunt people until they wear it, so be quick, or raise them by hand as well. Every generation up to the tenth pulls harder, lasts longer and obeys better, so a breeding line pays off for a long time.
 
@@ -60,6 +61,7 @@ A stronger rope holds a harder knock. What a rope bears depends on what it is ma
 - **Teams of 2 to 8:** Eight wolves comfortably pull a musher and 400–500 kg of cargo across snow faster than sprinting.
 - **Lead pair matters:** The front pair steers. A young generation turns wide and is drawn to hares and other game, the tenth ignores them.
 - **Terrain matters:** Snow gives swift straight glide and crisp carving; ice is faster with wider drift; bare soil drags sleds to a stop.
+- **A big wagon with an elk in front?** Build that with [Horizons & Hulls](https://github.com/KennyG1990/vs-horizons-hulls): any blocks on wheels, a driver's seat and a brake.
 - **Living animals:** Animals consume stamina and hunger when worked hard, and refuse harnesses while young or wild.
 - **Server-first performance:** Full 8-animal team targets `< 1 ms/tick` active and sleeps at rest.
 
@@ -69,7 +71,7 @@ A stronger rope holds a harder knock. What a rope bears depends on what it is ma
 |---|---|
 | [Atlas Core 0.3.0-rc.11](https://github.com/KennyG1990/vs-atlas-core/releases/tag/v0.3.0-rc.11) | The physics. **Required.** |
 | [RopeWerks 0.1.0-rc.10](https://github.com/KennyG1990/vs-ropewerks/releases/tag/v0.1.0-rc.10) | The ropes. **Required.** |
-| [SledWerks 0.1.0-rc.3](https://github.com/KennyG1990/vs-sledwerks/releases/tag/v0.1.0-rc.3) | This mod |
+| [SledWerks 0.1.0-rc.4](https://github.com/KennyG1990/vs-sledwerks/releases/tag/v0.1.0-rc.4) | This mod |
 
 On a server they go into the server's `Mods` folder, and every player needs them too. These are **release candidates**: tested hard, but not yet by crowds.
 
