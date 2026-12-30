@@ -1700,8 +1700,8 @@ namespace SledWerks
             }
 
             int effPace = team.Braked ? 0 : team.Pace;
-            // Met at speed, the gap counts until she stands. Or the leaders run through while she slides on, and then pull her into the posts.
-            bool narrow = effPace > 0 && (IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth) || team.GapHeld && body.LinearVelocity.LengthSq() > 0.09);
+            // Met at speed, the gap counts until she stands or is steered clear of it. Or the leaders run through while she slides on, and then pull her into the posts.
+            bool narrow = effPace > 0 && (IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth) || team.GapHeld && team.SteerDir == 0 && body.LinearVelocity.LengthSq() > 0.09);
             team.GapHeld = narrow;
             if (narrow)
             {
@@ -1853,7 +1853,7 @@ namespace SledWerks
                 {
                     // Ropes that hang low hardly pull, and there is room for one tick that is longer than the last.
                     double ahead = dxH * dirX + dzH * dirZ + since, keep = Math.Max(1.0, (link.GangRow >= 0 ? Math.Min(RowLength(link.GangRow), r.Full) : r.Length) - 0.6);
-                    RunFree(GameMath.Clamp(vBodyAlong + (keep - ahead) * 2.0, 0.0, Math.Max(vBodyAlong, spec.CanterSpeed) + 1.5), latV, 0.0);
+                    RunFree(Math.Max(0.0, vBodyAlong + GameMath.Clamp((keep - ahead) * 3.0, -3.0, 3.0)), latV, 0.0);
                     if (effPace >= 3) WriteStamina(ent, link, stam = Math.Max(0.0, stam - 0.18 / Math.Max(5.0, spec.StaminaSec) * dt));
                     else if (stam < 1.0) WriteStamina(ent, link, stam = Math.Min(1.0, stam + 0.25 * dt / Math.Max(5.0, spec.RecoverySec)));
                     if (stam < 0.999) anyRecover = true;

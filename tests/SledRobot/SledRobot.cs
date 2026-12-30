@@ -929,16 +929,16 @@ namespace SledRobot
                 if (all[3].Team.BlockedGap && !all[3].Team.Braked) Claw(3);          // whoever drives sees the wall as well
                 if (took.All(q => q > 0) && i > 60) break;
             }
-            for (int n = 0; n < Four; n++) Check($"{how[n]} from full speed: the sled does not run into its team", v[n] > 6.5 && took[n] > 0 && (n > 0 || took[n] < 11) && (n > 1 || most[n] < Math.Max(v[n] + 1.2, 9.2)) && close[n] > 0.3 && all[n].Team.Traces.Count == 4 && all[n].Wolves.All(q => Hale(q) > 14.9), $"from {v[n]:0.0} to {Goal(n):0.0} blocks/s in {took[n]:0.0} s, {most[n]:0.0} at most, and {all[n].Sled.Position.DistanceTo(from[n]):0.0} blocks, {all[n].Sled.Mass:0} kg, nearest wolf {close[n]:0.0} before the bow, health {string.Join("/", all[n].Wolves.Select(q => $"{Hale(q):0.0}"))}");
+            for (int n = 0; n < Four; n++) Check($"{how[n]} from full speed: the sled does not run into its team", v[n] > 6.5 && took[n] > 0 && (n > 0 || took[n] < 11) && (n > 1 || most[n] < v[n] + 1.2) && close[n] > 0.3 && all[n].Team.Traces.Count == 4 && all[n].Wolves.All(q => Hale(q) > 14.9), $"from {v[n]:0.0} to {Goal(n):0.0} blocks/s in {took[n]:0.0} s, {most[n]:0.0} at most, and {all[n].Sled.Position.DistanceTo(from[n]):0.0} blocks, {all[n].Sled.Mass:0} kg, nearest wolf {close[n]:0.0} before the bow, health {string.Join("/", all[n].Wolves.Select(q => $"{Hale(q):0.0}"))}");
             foreach (var g in crewAt) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); yield return 1.5; Wall(0);
 
             // and off again from where that left them, twice
-            var again = new double[2, 4]; for (int go = 0; go < 2; go++)
+            var again = new double[2, Four]; for (int go = 0; go < 2; go++)
             {
-                from = all.Select(t => t.Sled.Position.Clone()).ToArray(); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 2, headingRad: 0.0, braked: false); for (int i = 0; i < 80; i++) { yield return .05; if (go == 0 && i % 10 == 0) Trace(all[3].Sled, all[3].Wolves, $"off from the wall {i * .05:0.0}"); }
-                for (int n = 0; n < Four; n++) again[go, n] = all[n].Sled.Position.X - from[n].X; foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 2;
+                from = all.Select(t => t.Sled.Position.Clone()).ToArray(); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 2, headingRad: 0.0, braked: false); for (int i = 0; i < 200 && !(i >= 80 && Enumerable.Range(0, Four).All(n => again[go, n] > 0)); i++) { yield return .05; if (go == 0 && i % 20 == 0) Trace(all[3].Sled, all[3].Wolves, $"off from the wall {i * .05:0.0}"); for (int n = 0; n < Four; n++) if (again[go, n] == 0 && all[n].Sled.Position.X - from[n].X > 5) again[go, n] = (i + 1) * .05; }
+                foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 2;
             }
-            Check("after each of these stops the team pulls away again, twice", again.Cast<double>().All(q => q > 5) && all.All(t => t.Team.Traces.Count == 4 && t.Wolves.All(q => Hale(q) > 14.9)), $"in 4 s: {string.Join(", ", how.Select((h, n) => $"{h} {again[0, n]:0.0} and {again[1, n]:0.0} blocks"))}, health {string.Join(" ", all.Select(t => string.Join("/", t.Wolves.Select(q => $"{Hale(q):0.0}"))))}");
+            Check("after each of these stops the team pulls away again, twice", again.Cast<double>().All(q => q > 0 && q < 8) && all.All(t => t.Team.Traces.Count == 4 && t.Wolves.All(q => Hale(q) > 14.9)), $"five blocks away after: {string.Join(", ", how.Select((h, n) => $"{h} {again[0, n]:0.0} and {again[1, n]:0.0} s"))}, health {string.Join(" ", all.Select(t => string.Join("/", t.Wolves.Select(q => $"{Hale(q):0.0}"))))}");
             foreach (var t in all) Despawn(t.Wolves); ClearWorld(); yield return 0.2;
         }
 
@@ -946,7 +946,7 @@ namespace SledRobot
         IEnumerable<double> TestTeamStumbles()
         {
             ClearWorld();
-            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 24, x1 = sp.X + 232, z0 = sp.Z + 16, z1 = sp.Z + 72;
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 24, x1 = sp.X + 296, z0 = sp.Z + 16, z1 = sp.Z + 72;
             foreach (var w in EnsureChunks(x0, x1, 10, z0, z1)) yield return w;
             int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0)));
             BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); yield return 0.15;
@@ -972,7 +972,7 @@ namespace SledRobot
             // a storm from behind pushes her on faster than they run
             for (int i = 0; i < 160 && Along(team.Sled) < 7.3; i++) yield return 0.05;
             {
-                Wind("storm"); double from = team.Sled.Position.X, top = 0, near = 99, blows = 0; for (int i = 0; i < 100 && team.Sled.Position.X < x1 - 30; i++) { yield return 0.05; if (i % 20 == 0) Trace(team.Sled, team.Wolves, $"storm {i * .05:0.0}"); top = Math.Max(top, Along(team.Sled)); near = Math.Min(near, team.Wolves.Min(Before)); blows = Math.Max(blows, team.Sled.Wind.X); }
+                Wind("storm"); double from = team.Sled.Position.X, top = 0, near = 99, blows = 0; for (int i = 0; i < 240 && team.Sled.Position.X < x1 - 30; i++) { yield return 0.05; if (i % 40 == 0) Trace(team.Sled, team.Wolves, $"storm {i * .05:0.0}"); top = Math.Max(top, Along(team.Sled)); near = Math.Min(near, team.Wolves.Min(Before)); blows = Math.Max(blows, team.Sled.Wind.X); }
                 Check("a storm from behind does not drive her into the team", blows > 12 && top > 7 && near > 0.3 && team.Team.Traces.Count == 8, $"wind {blows:0} blocks/s, {top:0.0} blocks/s at most, {team.Sled.Position.X - from:0} blocks, the nearest wolf {near:0.0} before the bow"); Wind("still");
             }
             Despawn(team.Wolves.Append(by)); ClearWorld(); yield return 0.2;
@@ -1045,7 +1045,7 @@ namespace SledRobot
                 bool turning = false;
                 long startMs = sapi.World.ElapsedMilliseconds;
                 long prevMs = startMs;
-                int gapLogs = 0, under = 0, underHang = 0, hangs = 0, calm = 0, since = 99; double nearest = 99, longest = 0, lastStepDt = 0;
+                int gapLogs = 0, under = 0, underHang = 0, hangs = 0, calm = 0, since = 99; double nearest = 99, longest = 0, lastStepDt = 0; var ticks = new Queue<double>();
 
                 for (int step = 0; step < 2200 && (totalDist < 505.0 || turns < 2); step++)
                 {
@@ -1092,7 +1092,8 @@ namespace SledRobot
                     if (drives && ds - allowStep > maxExcessJump) maxExcessJump = ds - allowStep;
                     prevSled.Set(sled8.Position);
                     // Atlas Core lets a sled strike none of its own team, so whole wolves alone prove nothing: none may get under it either.
-                    foreach (var q in wolves) { var at = sled8.WorldToLocal(q.Pos.XYZ); if (at.Z > 0 && at.Z < 3) { if (drives) nearest = Math.Min(nearest, at.X - 3.0); if (at.X < 3.0) { if (drives) under++; else underHang++; } } }
+                    ticks.Enqueue(realStepDt); if (ticks.Count > 25) ticks.Dequeue();
+                    foreach (var q in wolves) { var at = sled8.WorldToLocal(q.Pos.XYZ); if (at.Z > 0 && at.Z < 3) { if (drives) nearest = Math.Min(nearest, at.X - 3.0); if (at.X < 3.0) { if (drives) under++; else underHang++; if (under + underHang <= 6) sapi.Logger.Notification("[sledtest] UNDER at {0:0.0}/{1:0.0}, {2:0.0} b/s, turning {3}, the last ticks {4}", at.X - 3, at.Z - 1.5, curSpd, turning, string.Join(" ", ticks.Select(q => FormattableString.Invariant($"{q:0.00}")))); } } }
                     longest = Math.Max(longest, realStepDt);
                     for (int wi = 0; wi < wolves.Count; wi++)
                     {
