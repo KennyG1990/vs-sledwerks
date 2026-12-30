@@ -248,13 +248,13 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "restart", "oldworld", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "cases", "ten", "restart", "oldworld", "standalone", "interop", "all"])
     p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
     p.add_argument("--old", help="for oldworld: a folder with atlasphysics.zip, ropewerks.zip, sledwerks.zip and SledRobot.zip of an older version")
     args = p.parse_args()
     if "oldworld" in args.modes and not args.old:
         p.error("oldworld needs --old FOLDER")
-    modes = ["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    modes = ["runner", "small", "bags", "mvp", "team", "cases", "ten", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
     parts = []
     for m in modes:
         parts += ["habits", "stops", "stumbles", "behind", "turns", "teamrun"] if m == "team" else [m]

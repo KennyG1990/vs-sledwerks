@@ -70,6 +70,22 @@ namespace SledWerks
                 .RegisterMessageType<SledUseAboardPacket>();
         }
 
+        /// <summary>
+        /// May they use this block, ashore or aboard a sled? A readied sled stands on somebody's land as a chest does. Whoever readied it or drove it last may always use it,
+        /// or a guest who lets go of the bar in a town would never get it back.
+        /// </summary>
+        public static bool MayUse(IWorldAccessor world, IPlayer by, BlockPos pos)
+        {
+            var atlas = world.Api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
+            return atlas != null && atlas.TryFindAboard(pos, out var sled, out var cell) ? MayUse(world, by, sled, cell) : world.Claims.TryAccess(by, pos, EnumBlockAccessFlags.Use);
+        }
+        public static bool MayUse(IWorldAccessor world, IPlayer by, ISubGridBody sled, BlockPos cell)
+        {
+            foreach (string tag in new[] { SledTeamSystem.ReadiedByTag, SledTeamSystem.DrivenByTag }) if (sled.Tags.TryGetValue(tag, out var who) && who == by.PlayerUID) return true;
+            var at = sled.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5));
+            return world.Claims.TryAccess(by, new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y), (int)Math.Floor(at.Z), 0), EnumBlockAccessFlags.Use);
+        }
+
         public static bool Rests(ICoreAPI api)
         {
             if (api?.ObjectCache == null || !api.ObjectCache.TryGetValue("villagers.off", out var raw)) return false;
@@ -253,7 +269,7 @@ namespace SledWerks
             // Rope, harness, bags and snow hook are meant for the sled itself, not for what lies in it.
             string held = byPlayer?.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Collectible?.Code?.Domain;
             if (held is "ropewerks" or "sledwerks") return false;
-            if (blockSel?.Position == null || !world.Claims.TryAccess(byPlayer, blockSel.Position, EnumBlockAccessFlags.Use)) return false;
+            if (blockSel?.Position == null || !SledModSystem.MayUse(world, byPlayer, blockSel.Position)) return false;
             return world.BlockAccessor.GetBlockEntity(blockSel.Position) is BlockEntityOpenableContainer box && box.OnPlayerRightClick(byPlayer, blockSel);
         }
 

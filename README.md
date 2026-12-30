@@ -35,7 +35,7 @@ Vintage Story has no dogs. It has wolves, and that is how it started in real lif
 1. **Get a pup.** A small animal trap baited with meat holds a wild one. Its mother is rarely far away. Bred pups work as well.
 2. **Feed it from your hand.** Hold raw meat and right-click the pup. After the first mouthful it stops running from you. It is hungry again after half a day.
 3. **Five meals**, and it trusts people for good. A pup grows up in two weeks.
-4. **Grown up**, it does not hunt people, follows on a rope and takes the harness. Hit it, and it bites back.
+4. **Grown up**, it does not hunt people, follows on a rope and takes the harness. Hit it, and it bites back, in harness too. In a dark barn it stays, where the game lets other animals vanish.
 
 Wolves bred to generation 2 take the harness too. The first generations still hunt people until they wear it, so be quick, or raise them by hand as well. Every generation up to the tenth pulls harder, lasts longer and obeys better, so a breeding line pays off for a long time.
 
@@ -80,7 +80,7 @@ python tools/build.py
 python tools/test.py all
 ```
 
-`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse. `tools/test.py oldworld --old FOLDER` lets an older version save a world and opens it with this one.
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `cases`, `ten`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse. `tools/test.py oldworld --old FOLDER` lets an older version save a world and opens it with this one.
 
 ## Direction & Tracking
 

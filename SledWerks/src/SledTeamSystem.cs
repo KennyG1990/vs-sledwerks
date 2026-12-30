@@ -188,6 +188,8 @@ namespace SledWerks
         public const string SledBowTag = "sledwerks.bow";
         public const string SledBrakeTag = "sledwerks.brake";
         public const string SnowHookTag = "sledwerks.snowhook";
+        /// <summary>Who readied a sled and who drove it last. On claimed land those two may use it like the people who live there.</summary>
+        public const string ReadiedByTag = "sledwerks.readiedby", DrivenByTag = "sledwerks.drivenby";
         public const string GanglineKind = "sledwerks:gangline";
         public const string SnowHookKind = "sledwerks:snowhook";
         public const int MaxGanglineAnimals = 8;
@@ -233,6 +235,9 @@ namespace SledWerks
             public bool SnowHooked;
             public bool BlockedGap;
             internal bool GapHeld;
+            /// <summary>Seconds until the way ahead is looked at again, once a tick and not in every step of the physics, and what was seen: too narrow straight on, too narrow where they are being steered.</summary>
+            internal double LookIn;
+            internal bool Narrow, NarrowThere;
             public double LastPullN;
             /// <summary>How hard the driver's foot drags in the snow right now, in newtons.</summary>
             public double FootN;
@@ -306,6 +311,8 @@ namespace SledWerks
 
             slowTickId = api.Event.RegisterGameTickListener(TickSlow, 200);
             api.Event.PlayerDisconnect += OnPlayerDisconnect;
+            api.Event.OnEntityLoaded += HandRearing.KeepLoaded;
+            api.Event.OnEntityDeath += DropHarness;
         }
 
         void OnRopeChanged(IRope a, IRope b) => topologyDirty = true;
@@ -322,12 +329,22 @@ namespace SledWerks
             if (sapi != null)
             {
                 sapi.Event.PlayerDisconnect -= OnPlayerDisconnect;
+                sapi.Event.OnEntityLoaded -= HandRearing.KeepLoaded;
+                sapi.Event.OnEntityDeath -= DropHarness;
                 if (slowTickId != 0) sapi.Event.UnregisterGameTickListener(slowTickId);
             }
             slowTickId = 0;
             teams.Clear();
             pendingGanglines.Clear();
             base.Dispose();
+        }
+
+        /// <summary>The harness of an animal that dies lies beside it.</summary>
+        void DropHarness(Entity e, DamageSource by)
+        {
+            if (!InSledHarness(e) || sapi.World.GetItem(new AssetLocation("sledwerks:sledharness")) is not { } harness) return;
+            e.WatchedAttributes.RemoveAttribute(AttrHarnessed); e.WatchedAttributes.MarkPathDirty(AttrHarnessed); topologyDirty = true;
+            sapi.World.SpawnItemEntity(new ItemStack(harness), e.Pos.XYZ.Add(0, 0.5, 0));
         }
 
         void OnPlayerDisconnect(IServerPlayer p)
@@ -372,6 +389,7 @@ namespace SledWerks
             }
             target.WatchedAttributes.SetBool(AttrHarnessed, true);
             if (target is EntityAgent at) StopAiTasks(at);
+            HandRearing.Keep(target);
             target.WatchedAttributes.SetString(AttrDraftId, spec.Id);
             target.WatchedAttributes.SetDouble(AttrMassKg, spec.MassKg);
             target.WatchedAttributes.SetDouble(AttrHitchY, spec.HitchY);
@@ -875,6 +893,7 @@ namespace SledWerks
             assembled.SetTag(SledTag, "1");
             assembled.SetTag(TeamOwnerTag, "sledwerks");
             assembled.SetTag(SledBowTag, bar.Side.Code);
+            if (by != null) assembled.SetTag(ReadiedByTag, by.PlayerUID);
             body = assembled;
             topologyDirty = true;
             RefreshTopology();
@@ -901,6 +920,7 @@ namespace SledWerks
             var where = atlas.WhereAboard(by.Entity.EntityId, body.Id) ?? body.WorldToLocal(atlas.PosInWorld(by.Entity).XYZ);
             if (where.DistanceTo(new Vec3d(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5)) > by.WorldData.PickingRange + 3.0) return;
 
+            if (!SledModSystem.MayUse(sapi.World, by, body, cell)) return;
             if (sneak) { ParkSled(by, body); return; }
             RefreshTopology();
             var team = GetOrCreateTeam(body);
@@ -908,6 +928,7 @@ namespace SledWerks
             if (team.DriverUid != null) { Tell(by, "sled-taken"); return; }
             foreach (var other in teams.Values) if (other.DriverUid == by.PlayerUID) ReleaseHandlebar(other, by);
             team.DriverUid = by.PlayerUID;
+            if (body.Tags.GetValueOrDefault(DrivenByTag) != by.PlayerUID) body.SetTag(DrivenByTag, by.PlayerUID);
             team.Driver = by;
             team.DriverWasOnline = sapi.World.PlayerByUid(by.PlayerUID) != null;
             team.HandlebarCell = cell.Copy();
@@ -933,6 +954,7 @@ namespace SledWerks
         public bool ParkSled(IServerPlayer by, ISubGridBody body)
         {
             if (sapi == null || atlas == null || body == null || !body.Tags.ContainsKey(SledTag)) return false;
+            if (by != null && teams.TryGetValue(body.Id, out var held) && held.DriverUid != null && held.DriverUid != by.PlayerUID) { Tell(by, "sled-taken"); return false; }          // not from under whoever holds the bar
             double hSpeed = Math.Sqrt(body.LinearVelocity.X * body.LinearVelocity.X + body.LinearVelocity.Z * body.LinearVelocity.Z);
             if (hSpeed > 0.8) { Tell(by, "sled-too-fast"); return false; }
             if (!body.OnGround || Math.Abs(body.LinearVelocity.Y) > 0.4) { Tell(by, "sled-land-first"); return false; }
@@ -1201,23 +1223,23 @@ namespace SledWerks
         {
             if (atlas == null || sapi == null) return;
             orphanBuf.Clear();
+            static bool Off(IRope r) => !(r.A.Tie == RopeTie.World && r.B.Tie == RopeTie.Body || r.B.Tie == RopeTie.World && r.A.Tie == RopeTie.Body);
+            static Vec3d Ground(IRope r) => r.A.Tie == RopeTie.World ? r.A.At : r.B.Tie == RopeTie.World ? r.B.At : null;
+            // A line that snaps leaves two pieces and one hook. The hook is where the ground is, and the piece on the sled has none.
+            var inGround = atlas.Ropes.Where(r => r.Spec?.Kind == SnowHookKind && Off(r) && Ground(r) != null).Select(Ground).ToList();
             foreach (var r in atlas.Ropes)
             {
                 string kind = r.Spec?.Kind;
                 if (kind == SnowHookKind)
                 {
-                    bool bad = r.A.Tie == RopeTie.Loose || r.B.Tie == RopeTie.Loose
-                        || !((r.A.Tie == RopeTie.World && r.B.Tie == RopeTie.Body) || (r.B.Tie == RopeTie.World && r.A.Tie == RopeTie.Body));
-                    if (bad)
+                    if (Off(r))
                     {
                         Guid bid = r.A.Tie == RopeTie.Body ? r.A.BodyId : r.B.Tie == RopeTie.Body ? r.B.BodyId : Guid.Empty;
                         var b = bid != Guid.Empty ? atlas.GetBody(bid) : null;
                         b?.SetTag(SnowHookTag, null);
-                        if (sapi.World.GetItem(new AssetLocation("sledwerks:snowhook")) is { } shItem)
-                        {
-                            var at = b?.Position ?? (r.A.Tie == RopeTie.World ? r.A.At : r.B.At);
-                            if (at != null) sapi.World.SpawnItemEntity(new ItemStack(shItem, 1), at.AddCopy(0, 0.5, 0));
-                        }
+                        var at = Ground(r) ?? b?.Position ?? r.B.At; int other = Ground(r) != null ? -1 : inGround.FindIndex(g => g.DistanceTo(at) < 14);
+                        if (other >= 0) inGround.RemoveAt(other);
+                        else if (at != null && sapi.World.GetItem(new AssetLocation("sledwerks:snowhook")) is { } shItem) sapi.World.SpawnItemEntity(new ItemStack(shItem, 1), at.AddCopy(0, 0.5, 0));
                         orphanBuf.Add(r.Id);
                     }
                     continue;
@@ -1520,7 +1542,8 @@ namespace SledWerks
                         if (sapi.World.GetEntityById(link.EntityId) is not { Alive: true } ent) continue;
                         if (ent is EntityAgent agent)
                         {
-                            StopAiTasks(agent);
+                            // At a stand WaitsInHarness keeps them in their places. Whatever still runs then is a look round or a bite, and a bite takes longer than this goes round.
+                            if (!still) StopAiTasks(agent);
                             if (still) agent.Controls.WalkVector.Set(0, 0, 0);
                             agent.Controls.Forward = false;
                             agent.Controls.Backward = false;
@@ -1649,6 +1672,7 @@ namespace SledWerks
         void StepTeam(SledTeam team, ISubGridBody body, double dt)
         {
             EnsureHeadingInitialized(team, body);
+            bool fresh = (team.LookIn -= dt) <= 0; if (fresh) team.LookIn = 0.045;
 
             double minTurnRadius = 2.0, needWidth = 1.2;
             int liveCount = 0;
@@ -1703,6 +1727,8 @@ namespace SledWerks
             double horizSpeed = Math.Sqrt(body.LinearVelocity.X * body.LinearVelocity.X + body.LinearVelocity.Z * body.LinearVelocity.Z);
             var ba = sapi.World.BlockAccessor;
 
+            bool Tight(double heading) => IsPathTooNarrow(ba, leadX, leadY, leadZ, heading, needWidth);
+            bool seen = false;          // the way they go from here on, already looked at while they were steered
             team.BlockedGap = false;
             double obey = 0.74 + 0.26 * Bred(team.LeadGeneration);
             // Longer multi-pair ganglines sweep wider arcs so the team never snaps 90 deg and jackknifes the runners
@@ -1715,21 +1741,26 @@ namespace SledWerks
                 double lag = -team.SteerDir * WrapRad(team.HeadingRad - Math.Atan2(leadZ - bowKnot.Z, leadX - bowKnot.X));
                 if (horizSpeed > 1.0) maxOmega *= GameMath.Clamp((1.2 - lag) / 0.5, 0.0, 1.0);          // standing before a wall they do not move, and there she has to come right round
                 double cand = WrapRad(team.HeadingRad - team.SteerDir * maxOmega * dt);
-                if (IsPathTooNarrow(ba, leadX, leadY, leadZ, cand, needWidth) && !IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth))
-                    team.BlockedGap = true;
-                else
-                    team.HeadingRad = cand;
+                if (fresh)
+                {
+                    bool there = Tight(cand);
+                    team.Narrow = there && Tight(team.HeadingRad);
+                    team.NarrowThere = there && !team.Narrow;
+                    seen = true;
+                }
+                if (team.NarrowThere) team.BlockedGap = true; else team.HeadingRad = cand;
             }
             else if (team.Pace > 0 && !team.Braked && Math.Abs(team.DistractRad) > 0.01)
             {
                 double cand = WrapRad(team.HeadingRad + GameMath.Clamp(team.DistractRad, -0.35, 0.35) * dt);
-                if (!IsPathTooNarrow(ba, leadX, leadY, leadZ, cand, needWidth))
-                    team.HeadingRad = cand;
+                if (fresh) team.NarrowThere = Tight(cand);
+                if (!team.NarrowThere) team.HeadingRad = cand;
             }
 
             int effPace = team.Braked || stuck ? 0 : team.Pace;
             // Met at speed, the gap counts until she stands or is steered clear of it. Or the leaders run through while she slides on, and then pull her into the posts.
-            bool narrow = effPace > 0 && (IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth) || team.GapHeld && team.SteerDir == 0 && body.LinearVelocity.LengthSq() > 0.09);
+            if (effPace <= 0) team.Narrow = false; else if (fresh && !seen) team.Narrow = Tight(team.HeadingRad);
+            bool narrow = effPace > 0 && (team.Narrow || team.GapHeld && team.SteerDir == 0 && body.LinearVelocity.LengthSq() > 0.09);
             team.GapHeld = narrow;
             if (narrow)
             {
@@ -1788,7 +1819,7 @@ namespace SledWerks
                 var agent = ent as EntityAgent;
                 if (agent != null)
                 {
-                    StopAiTasks(agent);
+                    if (fresh && (effPace > 0 || horizSpeed > 0.3)) StopAiTasks(agent);
                     agent.Controls.Forward = false;
                     agent.Controls.Backward = false;
                     agent.Controls.Left = false;

@@ -69,7 +69,7 @@ namespace SledWerks
         /// <summary>A knock much shorter than this many seconds does not count, or every bump in the snow and every twitch of a tight rope would.</summary>
         const double Blink = 0.1;
 
-        sealed class Bag { public BlockPos Cell; public bool Big; public Vec3d At, Was, Soft = new(0, -9.81, 0), Felt = new(0, -9.81, 0); public double Kg, Pull; public readonly List<(Guid Rope, double Breaks)> Straps = new(); }
+        sealed class Bag { public BlockPos Cell; public bool Big; public Vec3d At, Was, Soft = new(0, -9.81, 0), Felt = new(0, -9.81, 0); public double Kg, Pull; public int Waits; public readonly List<(Guid Rope, double Breaks)> Straps = new(); }
         sealed class Load { public long Version = -1; public readonly List<Bag> Bags = new(); }
 
         readonly ICoreServerAPI sapi; readonly IAtlasPhysicsApi atlas; readonly Action<Guid, string, object[]> tell; readonly System.Func<Guid, IPlayer> driver; readonly Dictionary<Guid, Load> loads = new();
@@ -106,8 +106,9 @@ namespace SledWerks
                 foreach (var b in load.Bags.ToList())
                 {
                     b.Kg = Paper.Weighs(sled, b.Cell.X, b.Cell.Y, b.Cell.Z); double pull = b.Pull, over = pull - Holds(b); b.Pull = 0; if (over <= 0) continue;
+                    if (b.Straps.Count == 0 && b.Waits > 0) { b.Waits--; continue; }          // there was no place for it to lie. The search is long, so it comes again in three seconds and not at every look
                     sapi.Logger.Debug("[SledWerks] bag at {0}: {1:0} kg, {2:0} N pull at it, it holds {3:0} N, {4} straps, felt {5:0.0}/{6:0.0}/{7:0.0}", b.Cell, b.Kg, pull, Holds(b), b.Straps.Count, b.Felt.X, b.Felt.Y, b.Felt.Z);
-                    if (b.Straps.Count == 0) { if (Fall(sled, b)) load.Version = -1; continue; }
+                    if (b.Straps.Count == 0) { if (Fall(sled, b)) load.Version = -1; else b.Waits = 15; continue; }
                     // every rope goes up on one side and down on the other, so it holds twice
                     var weakest = b.Straps.OrderBy(s => s.Breaks).First(); if (over / (2 * b.Straps.Count) <= weakest.Breaks) continue;
                     atlas.TieRope(weakest.Rope, true, RopeEnd.Loose()); sapi.World.PlaySoundAt(new AssetLocation("game:sounds/effect/toolbreak"), sled.Position.X, sled.Position.Y, sled.Position.Z, null, true, 24); tell(sled.Id, "strap-broke", Array.Empty<object>());
@@ -166,6 +167,7 @@ namespace SledWerks
                 }
             if (to == null) return false;          // nowhere to lie, over water or on somebody else's land: then it stays where it is
             var inside = new TreeAttribute(); if (ba.GetBlockEntity(live) is BlockEntityContainer box) { foreach (var p in sapi.World.AllOnlinePlayers) p.InventoryManager?.CloseInventory(box.Inventory); box.ToTreeAttributes(inside); }
+            else if (sled.GetBlockEntityData(b.Cell.X, b.Cell.Y, b.Cell.Z) is { Length: > 0 } kept) inside.FromBytes(kept); else return false;          // the container could not be made aboard: what it holds is kept, and without that the bag stays
             if (!sled.SetBlock(b.Cell.X, b.Cell.Y, b.Cell.Z, null)) return false;
             ba.SetBlock(lying.Id, to); inside.SetInt("posx", to.X); inside.SetInt("posy", to.Y); inside.SetInt("posz", to.Z); inside.SetInt("forBlockId", lying.Id);
             if (ba.GetBlockEntity(to) is { } be) { be.FromTreeAttributes(inside, sapi.World); be.MarkDirty(true); }
