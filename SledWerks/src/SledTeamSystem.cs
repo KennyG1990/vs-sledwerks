@@ -227,6 +227,7 @@ namespace SledWerks
             public bool Braked;
             public bool SnowHooked;
             public bool BlockedGap;
+            internal bool GapHeld;
             public double LastPullN;
             /// <summary>How hard the driver's foot drags in the snow right now, in newtons.</summary>
             public double FootN;
@@ -1256,10 +1257,11 @@ namespace SledWerks
         {
             foreach (var r in atlas.Ropes.ToList())
             {
-                // Nobody runs at the end of it any more: the place is free for the next one.
-                if (r.Spec?.Kind != GanglineKind && r.A.Tie != RopeTie.Entity && r.B.Tie != RopeTie.Entity && TryParseGangNote(r.Note, out _, out _))
+                if (r.Spec?.Kind?.StartsWith("ropewerks:coil-", StringComparison.Ordinal) != true) continue;
+                // The animal died, or one end was untied: the place is free for the next one.
+                if (!(r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Body || r.B.Tie == RopeTie.Entity && r.A.Tie == RopeTie.Body) && TryParseGangNote(r.Note, out _, out _))
                     r.Note = string.Join(";", r.Note.Split(';').Where(p => !p.StartsWith("gang:", StringComparison.Ordinal) && !p.StartsWith("side=", StringComparison.Ordinal)));
-                if (r.Spec?.Kind?.StartsWith("ropewerks:coil-", StringComparison.Ordinal) != true || TryParseGangNote(r.Note, out _, out _)) continue;
+                if (TryParseGangNote(r.Note, out _, out _)) continue;
                 bool aEnt = r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Body, bEnt = r.B.Tie == RopeTie.Entity && r.A.Tie == RopeTie.Body;
                 if (!aEnt && !bEnt) continue;
                 Guid bid = aEnt ? r.B.BodyId : r.A.BodyId;
@@ -1592,6 +1594,7 @@ namespace SledWerks
             {
                 body.SetSignal("brake", 1.0);
             }
+            team.FootN = 0;
             if (team.Pace == 0 && team.SteerDir == 0 && (body.IsSleeping || body.LinearVelocity.LengthSq() < 0.04))
                 return;
             if (team.Traces.Count == 0) { team.LastPullN = 0; team.BlockedGap = false; return; }
@@ -1697,7 +1700,10 @@ namespace SledWerks
             }
 
             int effPace = team.Braked ? 0 : team.Pace;
-            if (effPace > 0 && IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth))
+            // Met at speed, the gap counts until she stands. Or the leaders run through while she slides on, and then pull her into the posts.
+            bool narrow = effPace > 0 && (IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth) || team.GapHeld && body.LinearVelocity.LengthSq() > 0.09);
+            team.GapHeld = narrow;
+            if (narrow)
             {
                 team.BlockedGap = true;
                 effPace = 0;
@@ -1813,7 +1819,7 @@ namespace SledWerks
                 // One that is not to pull at all gives way until the rope hangs again.
                 void RunFree(double along, double side, double push)
                 {
-                    double now = (ent.Pos.Motion.X * dirX + ent.Pos.Motion.Z * dirZ) * 60.0; bool tight = dist + since > r.Length - 0.03; if (tight && push <= 0) along = Math.Max(0.0, Math.Min(along, vBodyAlong - 0.5));
+                    double now = (ent.Pos.Motion.X * dirX + ent.Pos.Motion.Z * dirZ) * 60.0; bool tight = dxH * dirX + dzH * dirZ > 0 && dist + since > r.Length - 0.03; if (tight && push <= 0) along = Math.Max(0.0, Math.Min(along, vBodyAlong - 0.5));
                     double vx = dirX * along + perpX * side, vz = dirZ * along + perpZ * side, ease = Math.Min(1.0, 10.0 * dt);
                     double gain = (along - now) * ease, held = Math.Max(0.0, gain - (tight ? push / spec.MassKg : 9.81) * dt) / 60.0;
                     agent?.Controls.WalkVector.Set(vx / gaitDiv, 0, vz / gaitDiv);
@@ -1832,14 +1838,15 @@ namespace SledWerks
                     {
                         lining = true;
                         if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
-                        double clear = team.HalfWidth + 0.65, passLat = GameMath.Clamp((link.GangSide * clear - curLat) * 3.0, -2.2, 2.2);
+                        // past the sled on the side where it is, whatever its place: the other way round there is the sled in between
+                        double clear = team.HalfWidth + 0.65, by = Math.Abs(curLat) > 0.3 ? Math.Sign(curLat) : link.GangSide, passLat = GameMath.Clamp((by * clear - curLat) * 3.0, -2.2, 2.2);
                         double passV = Math.Min(spec.CanterSpeed, Math.Max(0.0, vBodyAlong)) + (Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
                         RunFree(passV, passLat, slides || outrun ? 0.0 : maxPullN);
                         continue;
                     }
                     if (r.Length > place + 0.05 && dist + since < r.Length - 0.1 && r.Spec?.Kind != GanglineKind) hands?.DrawIn(r.Id, Math.Max(place, dist + since + 0.05));
                     // They wait for the one that has to get past, but not right before a sled that comes on behind them: then they keep their places and let the ropes hang.
-                    if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - ahead, 0.0, 1.5) : 0.8);
+                    if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - 0.6 - ahead, 0.0, 1.5) : 0.8);
                 }
                 // Told to halt or to go slower, or tired: no team stops dead in front of a sled that still slides. It runs on before it, on a slack rope, and slows down as the sled does.
                 if (slides || outrun)
@@ -1974,13 +1981,14 @@ namespace SledWerks
         }
 
         /// <summary>
-        /// Whoever drives and wants to go slower than the sled does drags a foot: half of 80 kg on snow, next to nothing on ice. From a run a light sled stands after some twenty blocks, one of 460 kg after forty. In a hurry there is the claw.
+        /// Whoever drives and wants to go slower than the sled does drags a foot: half of 80 kg on snow, next to nothing on ice. From a run an empty small sled stands after some ten blocks, one of 460 kg after thirty to forty. In a hurry there is the claw.
         /// </summary>
         void DragFoot(SledTeam team, ISubGridBody body, int pace, double along, double dirX, double dirZ, double dt)
         {
-            team.FootN = 0; if (team.DriverUid == null || team.Braked || pace >= 3 || !body.OnGround || team.Traces.Count == 0) return;
-            var kind = team.Traces[^1].Spec; double over = pace == 0 ? along : along - (pace == 1 ? kind.WalkSpeed : kind.TrotSpeed) - 0.2; if (over <= 0) return;
-            double grip = OnIce(team, body) ? 0.1 : 0.5, n = Math.Min(80 * 9.81 * grip * Math.Min(1.0, over / (pace == 0 ? 0.1 : 0.5)), body.Mass * along / dt * 0.5);
+            if (team.DriverUid == null || team.Braked || !body.OnGround || team.Traces.Count == 0) return;
+            var kind = team.Traces[^1].Spec; double over = pace == 0 ? along : along - (pace == 1 ? kind.WalkSpeed : pace == 2 ? kind.TrotSpeed : kind.CanterSpeed) - 0.2; if (over <= 0) return;
+            double grip = OnIce(team, body) ? 0.1 : 0.5, n = 80 * 9.81 * grip * Math.Min(1.0, over / (pace == 0 ? 0.1 : 0.5)) * body.Mass / (body.Mass + 80);          // the foot stops the one who drives as well, and Atlas Core moves the sled alone
+            n = Math.Min(n, body.Mass * along / dt * 0.5);
             team.FootN = n; body.AddForce(new Vec3d(-dirX * n, 0, -dirZ * n));
         }
 

@@ -59,16 +59,16 @@ def compile_mod(name, src, refs, root, strict=False):
     {"".join(f'<Reference Include="{r}" Private="false" />' for r in refs)}
   </ItemGroup>
 </Project>""", "utf-8")
+    cmd = ["dotnet", "build", str(d), "-c", "Release", "-o", str(OUT / name), "--nologo", "-v", "q", "-p:UseSharedCompilation=false", "-nodeReuse:false"]
+    if strict:
+        cmd.append("-warnaserror")
     # What went in last time and what comes out are the same as long as nothing in here changed.
     dll, stamp = OUT / name / f"{name}.dll", d / "built.sha256"
-    h = hashlib.sha256((d / f"{name}.csproj").read_bytes())
+    h = hashlib.sha256((d / f"{name}.csproj").read_bytes() + " ".join(cmd).encode())
     for f in sorted(Path(src).rglob("*.cs")) + [Path(r) for r in refs]:
         h.update(str(f).encode() + hashlib.sha256(f.read_bytes()).digest())
     if dll.exists() and stamp.exists() and stamp.read_text() == h.hexdigest() + hashlib.sha256(dll.read_bytes()).hexdigest():
         return dll
-    cmd = ["dotnet", "build", str(d), "-c", "Release", "-o", str(OUT / name), "--nologo", "-v", "q", "-p:UseSharedCompilation=false", "-nodeReuse:false"]
-    if strict:
-        cmd.append("-warnaserror")
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or (strict and ": warning " in (r.stdout + r.stderr)):
         print(f"BUILD FAILED OR WARNED: {name}\n{r.stdout}\n{r.stderr}", file=sys.stderr)
