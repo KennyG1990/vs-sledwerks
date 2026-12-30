@@ -1002,9 +1002,11 @@ namespace SledWerks
 
         /// <summary>
         /// Writes on the sled who drove it last. Only with a team before it, or when nobody readied it: whoever took the bar of somebody else's empty sled for a moment would else have a say over the wolves that come before it later.
+        /// The same goes for whoever readied it while it was empty: when they may not handle every animal that is driven before it now, the driver takes their place. A friend who has lent out their sled keeps it.
         /// </summary>
-        static void Drove(SledTeam team, ISubGridBody body)
+        void Drove(SledTeam team, ISubGridBody body)
         {
+            if (team.DriverUid is { } now && body.Tags.GetValueOrDefault(ReadiedByTag) is { } first && first != now && team.Traces.Any(l => sapi.World.GetEntityById(l.EntityId) is { Alive: true } animal && !Whose.IsOf(sapi, first, animal))) body.SetTag(ReadiedByTag, now);
             if (team.DriverUid is { } uid && body.Tags.GetValueOrDefault(DrivenByTag) != uid && (team.Traces.Count > 0 || !body.Tags.ContainsKey(ReadiedByTag))) body.SetTag(DrivenByTag, uid);
         }
 
@@ -1841,6 +1843,7 @@ namespace SledWerks
             }
 
             int effPace = team.Braked || stuck ? 0 : team.Pace;
+            bool waiting = stuck && !team.Braked && team.Pace > 0;          // told to go, and one of them has to come round first
             // Met at speed, the gap counts until she stands or is steered clear of it. Or the leaders run through while she slides on, and then pull her into the posts.
             if (effPace <= 0) team.Narrow = false; else if (fresh && !seen) team.Narrow = Tight(team.HeadingRad);
             bool narrow = effPace > 0 && (team.Narrow || team.GapHeld && team.SteerDir == 0 && body.LinearVelocity.LengthSq() > 0.09);
@@ -1902,7 +1905,7 @@ namespace SledWerks
                 var agent = ent as EntityAgent;
                 if (agent != null)
                 {
-                    if (fresh && (effPace > 0 || horizSpeed > 0.3)) StopAiTasks(agent);
+                    if (fresh && (effPace > 0 || waiting || horizSpeed > 0.3)) StopAiTasks(agent);
                     agent.Controls.Forward = false;
                     agent.Controls.Backward = false;
                     agent.Controls.Left = false;
@@ -1920,7 +1923,9 @@ namespace SledWerks
                 double ropeN = Math.Max(r.Tension, ent.WatchedAttributes.GetDouble("atlasTetherN", 0.0));
                 totalPullN += ropeN;
 
-                if ((effPace == 0 && !slides) || !grounded)
+                // The others stand and wait, but not the one they wait for: a step to the side is often all it takes, and standing there it would never get away. On a rope too short even for that it stands at the end of it, and the driver has been told.
+                bool round = waiting && link.GangRow >= 0 && Math.Max(dxH * dirX + dzH * dirZ, dxH * headX + dzH * headZ) + since < Math.Min(1.0, Math.Min(RowLength(link.GangRow), r.Full) * 0.4);
+                if ((effPace == 0 && !slides && !round) || !grounded)
                 {
                     if (effPace == 0 && !slides)
                     {
