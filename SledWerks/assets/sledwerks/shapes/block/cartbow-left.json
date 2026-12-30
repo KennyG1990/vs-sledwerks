@@ -1,0 +1,3754 @@
+{
+ "textureWidth": 16,
+ "textureHeight": 16,
+ "textures": {
+  "wood": "sledwerks:block/sledwood",
+  "shoe": "sledwerks:block/sledshoe_iron",
+  "metal": "sledwerks:block/sledmetal",
+  "rope": "sledwerks:block/sledrope"
+ },
+ "elements": [
+  {
+   "name": "frame",
+   "from": [
+    3.3,
+    4.2,
+    0
+   ],
+   "to": [
+    4.5,
+    5.8,
+    16
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      1.2,
+      1.6
+     ]
+    },
+    "south": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      1.2,
+      1.6
+     ]
+    },
+    "east": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      16,
+      1.6
+     ]
+    },
+    "west": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      16,
+      1.6
+     ]
+    },
+    "up": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      1.2,
+      16
+     ]
+    },
+    "down": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      1.2,
+      16
+     ]
+    }
+   },
+   "children": [
+    {
+     "name": "LeftSideRail",
+     "from": [
+      -1.4,
+      5.2,
+      0
+     ],
+     "to": [
+      -0.2,
+      6.2,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.0
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.0
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        1.0
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        1.0
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "FrontCrossbar",
+     "from": [
+      -1.9,
+      0.2,
+      0.7
+     ],
+     "to": [
+      12.7,
+      1.5,
+      2.3
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.3
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.3
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.3
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.3
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.6
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.6
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFrontPost",
+     "from": [
+      -1.0,
+      0.8,
+      0.8
+     ],
+     "to": [
+      0.2,
+      5.2,
+      2.2
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        4.4
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        4.4
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.4,
+        4.4
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.4,
+        4.4
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.4
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.4
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFrontLashing",
+     "from": [
+      -1.3,
+      -0.1,
+      0.5
+     ],
+     "to": [
+      0.5,
+      1.9,
+      2.5
+     ],
+     "faces": {
+      "north": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      },
+      "south": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      },
+      "east": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        2.0
+       ]
+      },
+      "west": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        2.0
+       ]
+      },
+      "up": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      },
+      "down": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      }
+     }
+    },
+    {
+     "name": "RearCrossbar",
+     "from": [
+      -1.9,
+      0.2,
+      13.7
+     ],
+     "to": [
+      12.7,
+      1.5,
+      15.3
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.3
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.3
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.3
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.3
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.6
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.6,
+        1.6
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftRearPost",
+     "from": [
+      -1.0,
+      0.8,
+      13.8
+     ],
+     "to": [
+      0.2,
+      5.2,
+      15.2
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        4.4
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        4.4
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.4,
+        4.4
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.4,
+        4.4
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.4
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.4
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftRearLashing",
+     "from": [
+      -1.3,
+      -0.1,
+      13.5
+     ],
+     "to": [
+      0.5,
+      1.9,
+      15.5
+     ],
+     "faces": {
+      "north": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      },
+      "south": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      },
+      "east": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        2.0
+       ]
+      },
+      "west": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        2.0
+       ]
+      },
+      "up": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      },
+      "down": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.8,
+        2.0
+       ]
+      }
+     }
+    },
+    {
+     "name": "Slat1",
+     "from": [
+      -0.2,
+      1.6,
+      0
+     ],
+     "to": [
+      1.4,
+      2.3,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "Slat2",
+     "from": [
+      1.95,
+      1.6,
+      0
+     ],
+     "to": [
+      3.55,
+      2.3,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "Slat3",
+     "from": [
+      4.1,
+      1.6,
+      0
+     ],
+     "to": [
+      5.7,
+      2.3,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "Slat4",
+     "from": [
+      6.25,
+      1.6,
+      0
+     ],
+     "to": [
+      7.85,
+      2.3,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "Slat5",
+     "from": [
+      8.4,
+      1.6,
+      0
+     ],
+     "to": [
+      10.0,
+      2.3,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "Slat6",
+     "from": [
+      10.55,
+      1.6,
+      0
+     ],
+     "to": [
+      12.15,
+      2.3,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        0.7
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        0.7
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.6,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "MiddleBeam",
+     "from": [
+      11.5,
+      0.0,
+      0
+     ],
+     "to": [
+      12.7,
+      1.6,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.6
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.6
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        1.6
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        1.6
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.2,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "MiddleRail",
+     "from": [
+      11.7,
+      2.3,
+      0
+     ],
+     "to": [
+      12.7,
+      4.0,
+      16
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        1.7
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        1.7
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        1.7
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        16,
+        1.7
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        16
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        16
+       ]
+      }
+     }
+    },
+    {
+     "name": "MiddleLashing1",
+     "from": [
+      11.3,
+      1.4,
+      3.7
+     ],
+     "to": [
+      12.7,
+      4.4,
+      5.7
+     ],
+     "faces": {
+      "north": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        3.0
+       ]
+      },
+      "south": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        3.0
+       ]
+      },
+      "east": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        3.0
+       ]
+      },
+      "west": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        3.0
+       ]
+      },
+      "up": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        2.0
+       ]
+      },
+      "down": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        2.0
+       ]
+      }
+     }
+    },
+    {
+     "name": "MiddleLashing2",
+     "from": [
+      11.3,
+      1.4,
+      11.3
+     ],
+     "to": [
+      12.7,
+      4.4,
+      13.3
+     ],
+     "faces": {
+      "north": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        3.0
+       ]
+      },
+      "south": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        3.0
+       ]
+      },
+      "east": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        3.0
+       ]
+      },
+      "west": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        2.0,
+        3.0
+       ]
+      },
+      "up": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        2.0
+       ]
+      },
+      "down": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.4,
+        2.0
+       ]
+      }
+     }
+    },
+    {
+     "name": "FrontRail",
+     "from": [
+      -1.4,
+      5.15,
+      0.02
+     ],
+     "to": [
+      12.7,
+      6.15,
+      1.1
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.1,
+        1.0
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.1,
+        1.0
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.08,
+        1.0
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.08,
+        1.0
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.1,
+        1.08
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        14.1,
+        1.08
+       ]
+      }
+     }
+    },
+    {
+     "name": "Bridle",
+     "from": [
+      11.1,
+      -0.1,
+      -0.2
+     ],
+     "to": [
+      12.7,
+      1.8,
+      1.0
+     ],
+     "faces": {
+      "north": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.9
+       ]
+      },
+      "south": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.9
+       ]
+      },
+      "east": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.9
+       ]
+      },
+      "west": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.9
+       ]
+      },
+      "up": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.2
+       ]
+      },
+      "down": {
+       "texture": "#rope",
+       "uv": [
+        0,
+        0,
+        1.6,
+        1.2
+       ]
+      }
+     }
+    },
+    {
+     "name": "MiddleFrontPost",
+     "from": [
+      11.7,
+      4.0,
+      0.1
+     ],
+     "to": [
+      12.7,
+      5.15,
+      1.0
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        1.15
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        1.15
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.9,
+        1.15
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.9,
+        1.15
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        0.9
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1,
+        0.9
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "wheels",
+   "from": [
+    2.75,
+    4.05,
+    7.5
+   ],
+   "to": [
+    16,
+    5.05,
+    8.5
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      13.25,
+      1.0
+     ]
+    },
+    "south": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      13.25,
+      1.0
+     ]
+    },
+    "east": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      1.0,
+      1.0
+     ]
+    },
+    "west": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      1.0,
+      1.0
+     ]
+    },
+    "up": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      13.25,
+      1.0
+     ]
+    },
+    "down": {
+     "texture": "#wood",
+     "uv": [
+      0,
+      0,
+      13.25,
+      1.0
+     ]
+    }
+   },
+   "children": [
+    {
+     "name": "LeftTyre1",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe1",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre2",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 30.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe2",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 30.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre3",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 60.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe3",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 60.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre4",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 90.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe4",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 90.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre5",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 120.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe5",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 120.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre6",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 150.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe6",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 150.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre7",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 180.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe7",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 180.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre8",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 210.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe8",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 210.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre9",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 240.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe9",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 240.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre10",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 270.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe10",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 270.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre11",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 300.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe11",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 300.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftTyre12",
+     "from": [
+      -1.0,
+      -4.05,
+      -0.719
+     ],
+     "to": [
+      0.0,
+      -3.75,
+      1.719
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 330.0,
+     "faces": {
+      "north": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "south": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        0.3
+       ]
+      },
+      "east": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "west": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        2.438,
+        0.3
+       ]
+      },
+      "up": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      },
+      "down": {
+       "texture": "#shoe",
+       "uv": [
+        0,
+        0,
+        1.0,
+        2.438
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftFelloe12",
+     "from": [
+      -0.9,
+      -3.75,
+      -0.639
+     ],
+     "to": [
+      -0.1,
+      -2.9,
+      1.639
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 330.0,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        0.85
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        2.278,
+        0.85
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.8,
+        2.278
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftSpokes1",
+     "from": [
+      -0.75,
+      -2.95,
+      0.18
+     ],
+     "to": [
+      -0.25,
+      3.95,
+      0.82
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftSpokes2",
+     "from": [
+      -0.75,
+      -2.95,
+      0.18
+     ],
+     "to": [
+      -0.25,
+      3.95,
+      0.82
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 45,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftSpokes3",
+     "from": [
+      -0.75,
+      -2.95,
+      0.18
+     ],
+     "to": [
+      -0.25,
+      3.95,
+      0.82
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 90,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftSpokes4",
+     "from": [
+      -0.75,
+      -2.95,
+      0.18
+     ],
+     "to": [
+      -0.25,
+      3.95,
+      0.82
+     ],
+     "rotationOrigin": [
+      -0.5,
+      0.5,
+      0.5
+     ],
+     "rotationX": 135,
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        6.9
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.64,
+        6.9
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        0.5,
+        0.64
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftHub",
+     "from": [
+      -1.35,
+      -0.45,
+      -0.45
+     ],
+     "to": [
+      0.45,
+      1.45,
+      1.45
+     ],
+     "faces": {
+      "north": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.8,
+        1.9
+       ]
+      },
+      "south": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.8,
+        1.9
+       ]
+      },
+      "east": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.9,
+        1.9
+       ]
+      },
+      "west": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.9,
+        1.9
+       ]
+      },
+      "up": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.8,
+        1.9
+       ]
+      },
+      "down": {
+       "texture": "#wood",
+       "uv": [
+        0,
+        0,
+        1.8,
+        1.9
+       ]
+      }
+     }
+    },
+    {
+     "name": "LeftCap",
+     "from": [
+      -1.45,
+      -0.1,
+      -0.1
+     ],
+     "to": [
+      -1.3,
+      1.1,
+      1.1
+     ],
+     "faces": {
+      "north": {
+       "texture": "#metal",
+       "uv": [
+        0,
+        0,
+        0.15,
+        1.2
+       ]
+      },
+      "south": {
+       "texture": "#metal",
+       "uv": [
+        0,
+        0,
+        0.15,
+        1.2
+       ]
+      },
+      "east": {
+       "texture": "#metal",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.2
+       ]
+      },
+      "west": {
+       "texture": "#metal",
+       "uv": [
+        0,
+        0,
+        1.2,
+        1.2
+       ]
+      },
+      "up": {
+       "texture": "#metal",
+       "uv": [
+        0,
+        0,
+        0.15,
+        1.2
+       ]
+      },
+      "down": {
+       "texture": "#metal",
+       "uv": [
+        0,
+        0,
+        0.15,
+        1.2
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

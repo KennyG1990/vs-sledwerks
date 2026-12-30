@@ -14,14 +14,16 @@ namespace SledWerks
     /// </summary>
     public static class SledShape
     {
-        /// <summary>Rows of beds side by side, and beds one behind the other.</summary>
-        public const int MostRows = 2, MostBeds = 5;
+        /// <summary>Rows of beds side by side, and beds one behind the other. Wheels do not steer, so of those only two.</summary>
+        public const int MostRows = 2, MostBeds = 5, MostOnWheels = 2;
 
         static Block At(IBlockAccessor ba, BlockPos pos) => ba.GetBlock(pos, BlockLayersAccess.Solid);
         static BlockFacing Points(Block b) => b is BlockSledBed bed ? bed.Side : b is BlockSledHandlebar { Low: true } stern ? stern.Side : null;
 
-        /// <summary>A bed beside a bed and a stern beside a stern, both pointing the same way, are the two halves of one wide sled.</summary>
-        static bool Beside(Block one, Block other) => one != null && other != null && one.GetType() == other.GetType() && Points(one) is { } way && Points(other) == way;
+        static bool Rolls(Block b) => b is BlockSledBed { Rolls: true };
+
+        /// <summary>A bed beside a bed of its kind and a stern beside a stern, both pointing the same way, are the two halves of one wide sled.</summary>
+        static bool Beside(Block one, Block other) => one != null && other != null && one.GetType() == other.GetType() && Rolls(one) == Rolls(other) && Points(one) is { } way && Points(other) == way;
 
         /// <summary>The half that stands here: "left" or "right" of a wide sled, or nothing for a narrow one.</summary>
         internal static string Half(IBlockAccessor ba, BlockPos pos, Block here)
@@ -44,8 +46,9 @@ namespace SledWerks
         {
             int Run(BlockFacing to, System.Func<Block, bool> same) { int n = 0; for (var p = at.AddCopy(to); n <= MostBeds && same(At(ba, p)); p.Add(to)) n++; return n; }
             bool Same(Block b) => b?.GetType() == part.GetType() && Points(b) == way;
+            if (part is BlockSledBed) foreach (var f in BlockFacing.HORIZONTALS) if (At(ba, at.AddCopy(f)) is BlockSledBed next && next.Side == way && Rolls(next) != Rolls(part)) return "sledmixed";
             if (1 + Run(way.GetCW(), Same) + Run(way.GetCCW(), Same) > MostRows) return "sledwide";
-            return part is BlockSledBed && 1 + Run(way, Same) + Run(way.Opposite, Same) > MostBeds ? "sledlong" : null;
+            return part is BlockSledBed && 1 + Run(way, Same) + Run(way.Opposite, Same) is var beds && beds > (Rolls(part) ? MostOnWheels : MostBeds) ? Rolls(part) ? "cartlong" : "sledlong" : null;
         }
 
         /// <summary>
@@ -66,7 +69,8 @@ namespace SledWerks
                 var row = back.Select(p => p.AddCopy(ahead.Normali.X * k, 0, ahead.Normali.Z * k)).ToList(); int have = row.Count(p => At(ba, p) is BlockSledBed b && b.Side == ahead);
                 if (have == 0) break;
                 if (have < row.Count) { why = "sled-uneven"; return null; }
-                if (++beds > MostBeds) { why = "sled-long"; with = new object[] { MostBeds }; return null; }
+                if (row.Concat(found.Skip(back.Count).Take(1)).Select(p => Rolls(At(ba, p))).Distinct().Count() > 1) { why = "sled-mixed"; return null; }
+                if (++beds > (Rolls(At(ba, row[0])) ? MostOnWheels : MostBeds)) { why = Rolls(At(ba, row[0])) ? "sled-long-wheels" : "sled-long"; with = new object[] { beds - 1 }; return null; }
                 found.AddRange(row);
             }
             if (beds == 0) { why = "sled-nobed"; return null; }
@@ -118,7 +122,7 @@ namespace SledWerks
             bool goes = all.All(p => p.Y == cell.Y) && beds.Count > 0 && (block is BlockSledBed
                 ? at <= all.Max(Along) && at >= all.Min(Along) && row <= all.Max(Across) && row >= all.Min(Across) && sterns.All(p => Along(p) < at)
                 : at == (sterns.Count > 0 ? sterns.Min(Along) : beds.Min(Along) - 1) && row <= beds.Max(Across) && row >= beds.Min(Across) && sterns.All(p => Across(p) != row));
-            if (!goes) why = "sledpart";
+            if (!goes) why = "sledpart"; else if (block is BlockSledBed && beds.Any(p => sled.GetBlockCode(p.X, p.Y, p.Z).StartsWith("sledwerks:sledbed-wheel-", StringComparison.Ordinal) != Rolls(block))) why = "sledmixed";
             return why == null;
         }
     }

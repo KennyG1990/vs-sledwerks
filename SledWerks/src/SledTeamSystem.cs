@@ -234,6 +234,8 @@ namespace SledWerks
             public bool DriverWasOnline;
             /// <summary>Half of the sled's width, and whether some of its animals still have to get in front of it.</summary>
             public double HalfWidth = 0.5;
+            /// <summary>It stands on wheels and not on runners.</summary>
+            internal bool Rolls;
             /// <summary>How much rope it takes to get from behind the stern round to the front, and whether an animal stands there whose rope is shorter than that.</summary>
             internal double Long = 1, WayRound = 2;
             internal bool Stuck, ToldStuck;
@@ -1430,7 +1432,7 @@ namespace SledWerks
                     if (t.Traces[i].GangRow == maxRow && t.Traces[i].Generation > leadGen) leadGen = t.Traces[i].Generation;
                 t.LeadGeneration = leadGen;
                 bool alongX = body.Tags.TryGetValue(SledBowTag, out var bow) && bow is "east" or "west";
-                var cells = body.GetBlockPositions();
+                var cells = body.GetBlockPositions(); t.Rolls = cells?.Any(c => body.GetBlockCode(c.X, c.Y, c.Z)?.StartsWith("sledwerks:sledbed-wheel-", StringComparison.Ordinal) == true) == true;
                 // a side bag sticks out by a quarter of a block, not by the whole place it takes up
                 var wide = cells?.Where(c => body.GetBlockCode(c.X, c.Y, c.Z)?.StartsWith("sledwerks:sledbag-side-", StringComparison.Ordinal) != true).ToList();
                 if (wide is { Count: > 0 }) t.HalfWidth = (wide.Max(c => alongX ? c.Z : c.X) - wide.Min(c => alongX ? c.Z : c.X) + 1) * 0.5 + (wide.Count < cells.Count ? 0.25 : 0);
@@ -1825,7 +1827,7 @@ namespace SledWerks
                     double yawErr = WrapRad(team.HeadingRad - bowRad);
                     if (Math.Abs(yawErr) > 0.015 || Math.Abs(body.AngularVelocity.Y) > 0.05)
                     {
-                        double latMuEst = OnIce(team, body) ? 0.16 : 0.85;
+                        double latMuEst = team.Rolls ? OnIce(team, body) ? 0.35 : 0.70 : OnIce(team, body) ? 0.16 : 0.85;          // what Atlas Core gives wheels and runners to the side
                         double carveScale = GameMath.Clamp(0.55 + horizSpeed * 0.22, 0.55, 1.5);
                         // Right-handed Y-up: increasing bowRad (East -> South) requires negative omegaY.
                         double wantOmegaY = Math.Abs(yawErr) > 0.015 ? -GameMath.Clamp(yawErr * 3.2 * carveScale, -1.6, 1.6) : 0.0;

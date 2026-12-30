@@ -108,5 +108,68 @@
       "code": "sledbed-iron-bed-north",
       "quantity": 1
     }
+  },
+  {
+    "ingredientPattern": "PSP,WCW,NAN",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "S": {
+        "type": "item",
+        "tags": [
+          "tool-saw"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 6
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "W": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 3
+      },
+      "C": {
+        "type": "item",
+        "code": "game:flaxtwine",
+        "quantity": 2
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "allowedVariants": [
+          "copper",
+          "tinbronze",
+          "bismuthbronze",
+          "blackbronze",
+          "iron",
+          "meteoriciron",
+          "steel"
+        ],
+        "quantity": 2
+      },
+      "A": {
+        "type": "item",
+        "code": "game:rod-*",
+        "allowedVariants": [
+          "copper",
+          "tinbronze",
+          "bismuthbronze",
+          "blackbronze",
+          "iron",
+          "meteoriciron",
+          "steel"
+        ],
+        "quantity": 1
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "sledbed-wheel-bed-north",
+      "quantity": 1
+    }
   }
 ]

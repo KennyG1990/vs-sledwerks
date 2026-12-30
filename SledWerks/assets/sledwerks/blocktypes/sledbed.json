@@ -29,7 +29,8 @@
       "states": [
         "wood",
         "bone",
-        "iron"
+        "iron",
+        "wheel"
       ]
     },
     {
@@ -95,9 +96,119 @@
       "shoe": {
         "base": "sledwerks:block/sledshoe_iron"
       }
+    },
+    "*-wheel-*": {
+      "wood": {
+        "base": "sledwerks:block/sledwood"
+      },
+      "rope": {
+        "base": "sledwerks:block/sledrope"
+      },
+      "metal": {
+        "base": "sledwerks:block/sledmetal"
+      },
+      "shoe": {
+        "base": "sledwerks:block/sledshoe_iron"
+      }
     }
   },
   "shapeByType": {
+    "*-wheel-bed-north": {
+      "base": "block/cartbed",
+      "rotateY": 0
+    },
+    "*-wheel-bed-east": {
+      "base": "block/cartbed",
+      "rotateY": 270
+    },
+    "*-wheel-bed-south": {
+      "base": "block/cartbed",
+      "rotateY": 180
+    },
+    "*-wheel-bed-west": {
+      "base": "block/cartbed",
+      "rotateY": 90
+    },
+    "*-wheel-bedleft-north": {
+      "base": "block/cartbed-left",
+      "rotateY": 0
+    },
+    "*-wheel-bedleft-east": {
+      "base": "block/cartbed-left",
+      "rotateY": 270
+    },
+    "*-wheel-bedleft-south": {
+      "base": "block/cartbed-left",
+      "rotateY": 180
+    },
+    "*-wheel-bedleft-west": {
+      "base": "block/cartbed-left",
+      "rotateY": 90
+    },
+    "*-wheel-bedright-north": {
+      "base": "block/cartbed-right",
+      "rotateY": 0
+    },
+    "*-wheel-bedright-east": {
+      "base": "block/cartbed-right",
+      "rotateY": 270
+    },
+    "*-wheel-bedright-south": {
+      "base": "block/cartbed-right",
+      "rotateY": 180
+    },
+    "*-wheel-bedright-west": {
+      "base": "block/cartbed-right",
+      "rotateY": 90
+    },
+    "*-wheel-bow-north": {
+      "base": "block/cartbow",
+      "rotateY": 0
+    },
+    "*-wheel-bow-east": {
+      "base": "block/cartbow",
+      "rotateY": 270
+    },
+    "*-wheel-bow-south": {
+      "base": "block/cartbow",
+      "rotateY": 180
+    },
+    "*-wheel-bow-west": {
+      "base": "block/cartbow",
+      "rotateY": 90
+    },
+    "*-wheel-bowleft-north": {
+      "base": "block/cartbow-left",
+      "rotateY": 0
+    },
+    "*-wheel-bowleft-east": {
+      "base": "block/cartbow-left",
+      "rotateY": 270
+    },
+    "*-wheel-bowleft-south": {
+      "base": "block/cartbow-left",
+      "rotateY": 180
+    },
+    "*-wheel-bowleft-west": {
+      "base": "block/cartbow-left",
+      "rotateY": 90
+    },
+    "*-wheel-bowright-north": {
+      "base": "block/cartbow-right",
+      "rotateY": 0
+    },
+    "*-wheel-bowright-east": {
+      "base": "block/cartbow-right",
+      "rotateY": 270
+    },
+    "*-wheel-bowright-south": {
+      "base": "block/cartbow-right",
+      "rotateY": 180
+    },
+    "*-wheel-bowright-west": {
+      "base": "block/cartbow-right",
+      "rotateY": 90
+    },
     "*-bed-north": {
       "base": "block/sledbed",
       "rotateY": 0
@@ -196,6 +307,54 @@
     }
   },
   "attributesByType": {
+    "*-wheel-*left-*": {
+      "atlasMass": 25,
+      "atlasRoll": true,
+      "atlasLeaky": true,
+      "inventoryClassName": "basket",
+      "dialogTitleLangCode": "sledwerks:cartbed-title",
+      "quantitySlots": 8,
+      "handbook": {
+        "extraSections": [
+          {
+            "title": "sledwerks:hb-cartbed-use-title",
+            "text": "sledwerks:hb-cartbed-use-text"
+          }
+        ]
+      }
+    },
+    "*-wheel-*right-*": {
+      "atlasMass": 25,
+      "atlasRoll": true,
+      "atlasLeaky": true,
+      "inventoryClassName": "basket",
+      "dialogTitleLangCode": "sledwerks:cartbed-title",
+      "quantitySlots": 8,
+      "handbook": {
+        "extraSections": [
+          {
+            "title": "sledwerks:hb-cartbed-use-title",
+            "text": "sledwerks:hb-cartbed-use-text"
+          }
+        ]
+      }
+    },
+    "*-wheel-*": {
+      "atlasMass": 32,
+      "atlasRoll": true,
+      "atlasLeaky": true,
+      "inventoryClassName": "basket",
+      "dialogTitleLangCode": "sledwerks:cartbed-title",
+      "quantitySlots": 8,
+      "handbook": {
+        "extraSections": [
+          {
+            "title": "sledwerks:hb-cartbed-use-title",
+            "text": "sledwerks:hb-cartbed-use-text"
+          }
+        ]
+      }
+    },
     "*-wood-*": {
       "atlasMass": 14,
       "atlasRunner": "wood",

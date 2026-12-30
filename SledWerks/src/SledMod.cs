@@ -163,12 +163,39 @@ namespace SledWerks
 
     /// <summary>
     /// The sled in one block: runners, a low bed and rails, with room for eight stacks
-    /// (<c>sledwerks:sledbed-{wood|bone|iron}-{bed|bow}{|left|right}-{north|east|south|west}</c>). Beds stand one behind the other, and the first one grows the bow by itself.
+    /// (<c>sledwerks:sledbed-{wood|bone|iron|wheel}-{bed|bow}{|left|right}-{north|east|south|west}</c>). Beds stand one behind the other, and the first one grows the bow by itself.
     /// Two beds side by side become the halves of one wide bed, with a runner and a rail on the outside only.
     /// </summary>
-    public sealed class BlockSledBed : Block
+    public sealed class BlockSledBed : Block, IGridParts
     {
         public BlockFacing Side => BlockFacing.FromCode(Variant["side"]) ?? BlockFacing.NORTH;
+        /// <summary>It has an axle and wheels where the others have runners.</summary>
+        public bool Rolls => Variant["shoe"] == "wheel";
+
+        // A bed on wheels under way is drawn by Atlas Core in two parts, and one of them turns.
+        public bool ReplacesBlock => Rolls;
+        public IEnumerable<GridPart> CreateParts(ICoreClientAPI capi, IGridView grid, int x, int y, int z)
+        {
+            if (!Rolls || Vintagestory.API.Common.Shape.TryGet(capi, Shape.Base.Clone().WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")) is not { } shape) yield break;
+            MeshData Only(string part) { capi.Tesselator.TesselateShape(this, shape, out var mesh, new Vec3f(0, Shape.rotateY, 0), null, new[] { part + "/*" }); return mesh?.Translate(x, y, z); }
+            yield return new GridPart { Mesh = Only("frame") };
+            var axle = new Vec3d(x + .5, y + WheelRadius, z + .5); var ahead = new Vec3d(Side.Normali.X, 0, Side.Normali.Z); var about = new float[] { Side.GetCCW().Normali.X, 0, Side.GetCCW().Normali.Z };
+            Vec3d was = null; double turned = 0;
+            yield return new GridPart
+            {
+                Mesh = Only("wheels"),
+                Update = (part, body, dt) =>
+                {
+                    // As far as it has come since the last picture, so far it has rolled. A jump is no rolling.
+                    var now = body.LocalToWorld(axle);
+                    if (was != null && now.SquareDistanceTo(was) < 4) { var to = body.DirectionToWorld(ahead); turned = (turned + ((now.X - was.X) * to.X + (now.Y - was.Y) * to.Y + (now.Z - was.Z) * to.Z) / WheelRadius) % (Math.PI * 2); }
+                    was = now; Mat4f.Identity(part.Matrix);
+                    Mat4f.Translate(part.Matrix, part.Matrix, (float)axle.X, (float)axle.Y, (float)axle.Z); Mat4f.Rotate(part.Matrix, part.Matrix, (float)turned, about); Mat4f.Translate(part.Matrix, part.Matrix, (float)-axle.X, (float)-axle.Y, (float)-axle.Z);
+                }
+            };
+        }
+        /// <summary>From the axle to the ground, in blocks.</summary>
+        public const double WheelRadius = 4.55 / 16;
 
         public override bool TryPlaceBlock(IWorldAccessor world, IPlayer by, ItemStack stack, BlockSelection sel, ref string failure)
         {
@@ -242,7 +269,7 @@ namespace SledWerks
 
     /// <summary>
     /// The stern of a sled: runners with footboards, the handlebar and a claw brake worked by foot
-    /// (<c>sledwerks:sledhandlebar-low{|left|right}-{north|east|south|west}</c>). Without "low" it is the bar of the old high sled, see <see cref="BlockOldSledPart"/>.
+    /// (<c>sledwerks:sledhandlebar-low{|roll}{|left|right}-{north|east|south|west}</c>). Without "low" it is the bar of the old high sled, see <see cref="BlockOldSledPart"/>.
     /// Sneak + right-click ashore readies connected blocks as a sled; right-click aboard takes the handlebar;
     /// Shift engages the claw brake; Sneak + right-click aboard when stopped parks back into world blocks.
     /// </summary>
@@ -267,10 +294,10 @@ namespace SledWerks
             TakeShape(world, pos);
         }
 
-        /// <summary>Two sterns side by side have one long bar.</summary>
+        /// <summary>Two sterns side by side have one long bar. Behind a bed on wheels a stern stands on a roller, else on runners.</summary>
         internal void TakeShape(IWorldAccessor world, BlockPos pos)
         {
-            if (!Low) return; string build = "low" + SledShape.Half(world.BlockAccessor, pos, this);
+            if (!Low) return; string build = (world.BlockAccessor.GetBlock(pos.AddCopy(Side)) is BlockSledBed { Rolls: true } bed && bed.Side == Side ? "lowroll" : "low") + SledShape.Half(world.BlockAccessor, pos, this);
             if (Variant["build"] == build || world.GetBlock(CodeWithVariant("build", build)) is not { } b) return;
             world.BlockAccessor.ExchangeBlock(b.Id, pos);
         }
@@ -593,7 +620,7 @@ namespace SledWerks
         long inputListenerId;
         readonly BlockPos probe = new(0);
         readonly Dictionary<Guid, double> soundCooldown = new();
-        readonly Dictionary<Guid, (long Ver, double MinY)> minYCache = new();
+        readonly Dictionary<Guid, (long Ver, double MinY, bool Rolls)> minYCache = new();
         double breathTimer;
         bool prevFwd, prevBack, prevSneak;
         int prevSteer;
@@ -795,7 +822,7 @@ namespace SledWerks
             if (!minYCache.TryGetValue(b.Id, out var c) || c.Ver != b.BlocksVersion)
             {
                 if (minYCache.Count > 32) minYCache.Clear();
-                c = (b.BlocksVersion, SledModSystem.MinLocalY(b));
+                c = (b.BlocksVersion, SledModSystem.MinLocalY(b), b.GetBlockPositions().Any(p => b.GetBlockCode(p.X, p.Y, p.Z)?.StartsWith("sledwerks:sledbed-wheel-", StringComparison.Ordinal) == true));
                 minYCache[b.Id] = c;
             }
             var com = b.LocalCenterOfMass;
@@ -828,10 +855,11 @@ namespace SledWerks
                 bool icy = under.BlockMaterial == EnumBlockMaterial.Ice;
                 bool snowy = icy || under.BlockMaterial == EnumBlockMaterial.Snow
                     || under.snowLevel > 0.05f || top?.BlockMaterial == EnumBlockMaterial.Snow || (top?.snowLevel ?? 0f) > 0.05f;
-                if (!snowy) continue;
+                bool rolls = minYCache.TryGetValue(b.Id, out var on) && on.Rolls;
+                if (!snowy && !rolls) continue;
 
                 // Twin parallel snow runner groove tracks behind the left & right runners
-                if (!icy)
+                if (!icy && snowy)
                 {
                     var bowFace = b.Tags.TryGetValue(SledTeamSystem.SledBowTag, out var bc) ? (BlockFacing.FromCode(bc) ?? BlockFacing.NORTH) : BlockFacing.NORTH;
                     var fwd = b.DirectionToWorld(new Vec3d(bowFace.Normali.X, 0, bowFace.Normali.Z));
@@ -840,7 +868,7 @@ namespace SledWerks
                     {
                         double fx = fwd.X / fLen, fz = fwd.Z / fLen;
                         double rx = -fz, rz = fx;
-                        double lane = b.GetBlockPositions().Any(c => b.GetBlockCode(c.X, c.Y, c.Z)?.Contains("-lowleft-") == true) ? 0.81 : 0.31;          // where the runners are on a wide sled and on a narrow one
+                        double lane = b.GetBlockPositions().Any(c => b.GetBlockCode(c.X, c.Y, c.Z)is { } code && (code.Contains("-lowleft-") || code.Contains("-lowrollleft-"))) ? 0.81 : 0.31;          // where the runners or wheels are on a wide sled and on a narrow one
                         double trackY = Math.Floor(runnerAt.Y - 0.15) + 1.04;
                         for (int side = -1; side <= 1; side += 2)
                         {
@@ -861,15 +889,18 @@ namespace SledWerks
 
                 if (speed >= 1.2)
                 {
-                    var spray = new SimpleParticleProperties(
-                        braked ? 6f : 3f, braked ? 11f : 6f,
-                        ColorUtil.ToRgba(210, 222, 238, 255),
-                        new Vec3d(runnerAt.X - 0.7, runnerAt.Y + 0.05, runnerAt.Z - 0.7),
-                        new Vec3d(runnerAt.X + 0.7, runnerAt.Y + 0.32, runnerAt.Z + 0.7),
-                        new Vec3f((float)(-b.LinearVelocity.X * 0.25), braked ? 1.2f : 0.55f, (float)(-b.LinearVelocity.Z * 0.25)),
-                        new Vec3f((float)(-b.LinearVelocity.X * 0.10), braked ? 2.0f : 1.1f, (float)(-b.LinearVelocity.Z * 0.10)),
-                        0.55f, 0.55f, 0.22f, 0.38f, EnumParticleModel.Cube);
-                    capi.World.SpawnParticles(spray);
+                    if (snowy)
+                    {
+                        var spray = new SimpleParticleProperties(
+                            braked ? 6f : 3f, braked ? 11f : 6f,
+                            ColorUtil.ToRgba(210, 222, 238, 255),
+                            new Vec3d(runnerAt.X - 0.7, runnerAt.Y + 0.05, runnerAt.Z - 0.7),
+                            new Vec3d(runnerAt.X + 0.7, runnerAt.Y + 0.32, runnerAt.Z + 0.7),
+                            new Vec3f((float)(-b.LinearVelocity.X * 0.25), braked ? 1.2f : 0.55f, (float)(-b.LinearVelocity.Z * 0.25)),
+                            new Vec3f((float)(-b.LinearVelocity.X * 0.10), braked ? 2.0f : 1.1f, (float)(-b.LinearVelocity.Z * 0.10)),
+                            0.55f, 0.55f, 0.22f, 0.38f, EnumParticleModel.Cube);
+                        capi.World.SpawnParticles(spray);
+                    }
 
                     double nextAt = soundCooldown.TryGetValue(b.Id, out var t) ? t : 0;
                     double now = capi.World.ElapsedMilliseconds * 0.001;
@@ -877,7 +908,8 @@ namespace SledWerks
                     {
                         if (soundCooldown.Count > 32) soundCooldown.Clear();
                         soundCooldown[b.Id] = now + (braked ? 0.45 : icy ? 0.75 : 0.95);
-                        string snd = braked ? "game:sounds/block/snow" : icy ? "game:sounds/walk/ice" : "game:sounds/walk/snow";
+                        string snd = !snowy ? under.WalkSpeedMultiplier > 1.05f ? "game:sounds/walk/stone" : "game:sounds/walk/gravel" : braked ? "game:sounds/block/snow" : icy ? "game:sounds/walk/ice" : "game:sounds/walk/snow";
+                        if (rolls && !braked && capi.World.Rand.NextDouble() < 0.35) capi.World.PlaySoundAt(new AssetLocation("game:sounds/block/woodcreak"), runnerAt.X, runnerAt.Y, runnerAt.Z, null, true, 12, 0.2f);
                         float vol = braked ? 0.58f : icy ? 0.36f : 0.28f;
                         capi.World.PlaySoundAt(new AssetLocation(snd), runnerAt.X, runnerAt.Y, runnerAt.Z, null, true, 16, vol);
                     }
