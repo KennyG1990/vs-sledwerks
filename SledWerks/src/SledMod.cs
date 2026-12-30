@@ -86,13 +86,15 @@ namespace SledWerks
             return world.Claims.TryAccess(by, new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y), (int)Math.Floor(at.Z), 0), EnumBlockAccessFlags.Use);
         }
 
-        public static bool Rests(ICoreAPI api)
+        public static bool Rests(ICoreAPI api) => Off(api, "sledwerks");
+        /// <summary>Whether Kin &amp; Craft has switched this mod off.</summary>
+        public static bool Off(ICoreAPI api, string mod)
         {
             if (api?.ObjectCache == null || !api.ObjectCache.TryGetValue("villagers.off", out var raw)) return false;
             if (raw is IEnumerable<string> list)
             {
                 foreach (var s in list)
-                    if (string.Equals(s, "sledwerks", StringComparison.OrdinalIgnoreCase)) return true;
+                    if (string.Equals(s, mod, StringComparison.OrdinalIgnoreCase)) return true;
             }
             return false;
         }

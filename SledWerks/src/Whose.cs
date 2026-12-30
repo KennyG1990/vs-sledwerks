@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.Server;
+
+namespace SledWerks
+{
+    /// <summary>
+    /// Who may handle the harness on an animal: whoever put it on, their group, the owner of the animal, and anybody in creative mode. Everybody when nobody's name is on it, or when the animal has no owner and whoever put it on has not been here for a month.
+    /// Horizons &amp; Hulls and RopeWerks go by the same rule and the same names, so all three give the same answer.
+    /// </summary>
+    static class Whose
+    {
+        /// <summary>The ids of the groups of whoever put the harness on, with commas between.</summary>
+        public const string AttrGroups = "atlasHarnessGroups";
+        public const double AwayDays = 30;
+
+        static IEnumerable<int> Groups(IServerPlayer p) => p?.Groups?.Select(g => g.GroupUid).Where(id => id != 0).Distinct() ?? Enumerable.Empty<int>();
+
+        /// <summary>Whose animal it is, as the game keeps it for elks. Nobody can own a wolf, but an animal of another mod may have an owner.</summary>
+        static string Master(Entity animal) => animal.WatchedAttributes.GetTreeAttribute("ownedby")?.GetString("uid");
+        static string NameOf(ICoreServerAPI sapi, string uid) => sapi.PlayerData?.GetPlayerDataByUid(uid)?.LastKnownPlayername ?? "?";
+        static bool Friends(ICoreServerAPI sapi, IServerPlayer by, string uid)
+        {
+            var theirs = sapi.World.PlayerByUid(uid) is IServerPlayer { Groups: not null } there ? Groups(there) : sapi.PlayerData?.GetPlayerDataByUid(uid)?.PlayerGroupMemberships?.Keys;
+            return theirs != null && Groups(by).Intersect(theirs).Any();
+        }
+        /// <summary>The game writes down when somebody joins, by the real calendar. Of somebody it knows nothing about, nobody can say that they are gone.</summary>
+        static bool LongAway(ICoreServerAPI sapi, string uid) => !sapi.World.AllOnlinePlayers.Any(p => p.PlayerUID == uid) && DateTime.TryParse(sapi.PlayerData?.GetPlayerDataByUid(uid)?.LastJoinDate, out var last) && (DateTime.UtcNow - last).TotalDays > AwayDays;
+
+        /// <summary>Writes on the animal who has just put a harness on it.</summary>
+        public static void Sign(IServerPlayer by, Entity animal)
+        {
+            if (by == null) return;
+            animal.WatchedAttributes.SetString(SledTeamSystem.AttrOwner, by.PlayerUID);
+            animal.WatchedAttributes.SetString(AttrGroups, string.Join(",", Groups(by)));
+        }
+
+        /// <summary>Whether this player may put a harness on the animal. If not, whose animal it is.</summary>
+        public static bool MayFit(ICoreServerAPI sapi, IServerPlayer by, Entity animal, out string whose)
+        {
+            whose = null; string master = Master(animal);
+            if (by == null || string.IsNullOrEmpty(master) || master == by.PlayerUID || by.WorldData.CurrentGameMode == EnumGameMode.Creative || Friends(sapi, by, master)) return true;
+            whose = NameOf(sapi, master); return false;
+        }
+
+        /// <summary>Whether this player may take the harness off, or hitch the animal that wears it. If not, whose harness it is.</summary>
+        public static bool MayHandle(ICoreServerAPI sapi, IServerPlayer by, Entity animal, out string whose)
+        {
+            whose = null; string owner = animal.WatchedAttributes.GetString(SledTeamSystem.AttrOwner), master = Master(animal);
+            if (by == null || string.IsNullOrEmpty(owner) || owner == by.PlayerUID || master == by.PlayerUID || by.WorldData.CurrentGameMode == EnumGameMode.Creative) return true;
+            // a harness from before the groups were written down goes by the groups its owner is in now
+            string groups = animal.WatchedAttributes.GetString(AttrGroups);
+            if (groups == null ? Friends(sapi, by, owner) : groups.Split(',').Any(g => int.TryParse(g, out int id) && Groups(by).Contains(id))) return true;
+            if (string.IsNullOrEmpty(master) && LongAway(sapi, owner)) return true;
+            whose = NameOf(sapi, owner); return false;
+        }
+
+        /// <summary>A harness of another mod is taken off with that one, and stays what it was. Is that mod gone or switched off, nobody else is left to do it.</summary>
+        public static bool OfAnotherMod(ICoreAPI api, Entity animal)
+        {
+            string item = animal.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem);
+            // the first harnesses of Horizons & Hulls did not say what they were
+            if (string.IsNullOrEmpty(item)) return api.ModLoader.IsModEnabled("horizonshulls") && !SledModSystem.Off(api, "horizonshulls");
+            var code = new AssetLocation(item);
+            return code.Domain != "sledwerks" && api.World.GetItem(code) != null && !SledModSystem.Off(api, code.Domain);
+        }
+    }
+}

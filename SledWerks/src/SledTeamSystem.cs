@@ -393,6 +393,7 @@ namespace SledWerks
                 Tell(by, "harness-already");
                 return false;
             }
+            if (!Whose.MayFit(sapi, by, target, out string whose)) { Tell(by, "animal-not-yours", whose); return false; }
             if (!Registry.Match(target, out var spec, out var failKey, out int minGen))
             {
                 if (failKey == "harness-wild-gen") Tell(by, failKey, minGen);
@@ -408,7 +409,7 @@ namespace SledWerks
             target.WatchedAttributes.SetDouble(AttrStamina, 1.0);
             target.WatchedAttributes.SetDouble(AttrSatiety, 1.0);
             target.WatchedAttributes.SetString(AttrHarnessItem, "sledwerks:sledharness");
-            if (by != null) target.WatchedAttributes.SetString(AttrOwner, by.PlayerUID);
+            Whose.Sign(by, target);
             target.WatchedAttributes.MarkPathDirty(AttrHarnessed);
             target.WatchedAttributes.MarkPathDirty(AttrDraftId);
             target.WatchedAttributes.MarkPathDirty(AttrMassKg);
@@ -416,7 +417,6 @@ namespace SledWerks
             target.WatchedAttributes.MarkPathDirty(AttrStamina);
             target.WatchedAttributes.MarkPathDirty(AttrSatiety);
             target.WatchedAttributes.MarkPathDirty(AttrHarnessItem);
-            if (by != null) target.WatchedAttributes.MarkPathDirty(AttrOwner);
 
             if (slot != null && (by == null || by.WorldData.CurrentGameMode != EnumGameMode.Creative))
             {
@@ -468,6 +468,8 @@ namespace SledWerks
             if (sapi == null || target == null || !target.Alive) return false;
             if (!target.WatchedAttributes.GetBool(AttrHarnessed)) return false;
             if (by != null && !sapi.World.Claims.TryAccess(by, target.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return false;
+            if (Whose.OfAnotherMod(sapi, target)) { Tell(by, "harness-other-mod"); return false; }
+            if (!Whose.MayHandle(sapi, by, target, out string whose)) { Tell(by, "harness-not-yours", whose); return false; }
 
             string returnItemCode = target.WatchedAttributes.GetString(AttrHarnessItem, "sledwerks:sledharness");
             if (atlas != null)
@@ -495,7 +497,7 @@ namespace SledWerks
             target.WatchedAttributes.RemoveAttribute(LegacyAttrStamina);
             target.WatchedAttributes.RemoveAttribute(AttrSatiety);
             target.WatchedAttributes.RemoveAttribute(AttrHarnessItem);
-            target.WatchedAttributes.RemoveAttribute(AttrOwner);
+            target.WatchedAttributes.RemoveAttribute(AttrOwner); target.WatchedAttributes.RemoveAttribute(Whose.AttrGroups);
             target.WatchedAttributes.MarkAllDirty();
             target.Attributes?.SetBool("atlasSimValid", false);
             target.Attributes?.SetDouble("atlasPullFx", 0);
@@ -620,6 +622,7 @@ namespace SledWerks
                 return null;
             }
             if (by != null && !sapi.World.Claims.TryAccess(by, animal.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return null;
+            if (!Whose.MayHandle(sapi, by, animal, out string whose)) { Tell(by, "harness-not-yours", whose); return null; }
             if (IsHitchedToAnyBody(animal.EntityId))
             {
                 Tell(by, "gangline-already-hitched");
@@ -693,6 +696,7 @@ namespace SledWerks
         {
             if (atlas == null || animal == null || !animal.Alive) return false;
             if (by != null && !sapi.World.Claims.TryAccess(by, animal.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return false;
+            if (!Whose.MayHandle(sapi, by, animal, out string whose)) { Tell(by, "harness-not-yours", whose); return false; }
             bool removed = false;
             foreach (var r in atlas.Ropes.ToList())
             {

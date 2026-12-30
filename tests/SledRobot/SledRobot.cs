@@ -62,7 +62,7 @@ namespace SledRobot
             EntityPlayer IPlayer.Entity => who.Body;
             IPlayerInventoryManager IPlayer.InventoryManager => bag;
             IWorldPlayerData IPlayer.WorldData => world;
-            PlayerGroupMembership[] IPlayer.Groups => Array.Empty<PlayerGroupMembership>();
+            PlayerGroupMembership[] IPlayer.Groups => who.Group == 0 ? Array.Empty<PlayerGroupMembership>() : new[] { new PlayerGroupMembership { GroupUid = who.Group } };
             void IServerPlayer.SendIngameError(string code, string message, params object[] with) => who.Told.Add(code);
         }
 
@@ -72,6 +72,8 @@ namespace SledRobot
             public EntityPlayer Body;
             public InventoryGeneric Bar;
             public readonly List<string> Told = new();
+            /// <summary>The one group this player is in, or 0 for none.</summary>
+            public int Group;
             public ItemSlot Slot => Bar[0];
         }
 
@@ -1021,6 +1023,41 @@ namespace SledRobot
                 int near = Lying("sledwerks:snowhook", ground.ToVec3d().Add(.5, 1, .5), 2), hooks = Lying("sledwerks:snowhook", ground.ToVec3d(), 20), lines = atlas.Ropes.Count(r => r.Spec?.Kind == SledTeamSystem.SnowHookKind);
                 Check("a snow hook whose line snaps is one hook, and lies where it was staked", set && parts != null && hooks == 1 && near == 1 && lines == 0 && !t.Team.SnowHooked, $"staked {set}, snapped {parts != null}, {hooks} hooks on the ground, {near} of them at its place, {lines} pieces of line left, still hooked {t.Team.SnowHooked}"); Despawn(t.Wolves);
             }
+
+            // whose harness it is, on open land where no claim helps
+            {
+                var sled = MakeSled("whose", new Vec3d(x0 + 14, ty + 2, Lane(6)), "sledwerks:sledrunner-iron-east"); var wolf = SpawnAnimal("game:wolf-eurasian-adult-male", x0 + 19, ty + 1.05, Lane(6), 2); yield return .3;
+                var own = Person("whose-owner", 995401); var other = Person("whose-stranger", 995402); var w = wolf.WatchedAttributes; var bridle = new Vec3d(3.0, 1.0, 1.5);
+                bool Worn() => w.GetBool(SledTeamSystem.AttrHarnessed);
+                bool On(Somebody p) => sleds.TryHarness(p.Player, wolf, null);
+                bool Off(Somebody p) { foreach (var s in p.Bar) s.Itemstack = null; return sleds.Unharness(p.Player, wolf); }
+                string Got(Somebody p) => p.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack.Collectible.Code.ToString() ?? "nothing";
+                void Again(Somebody p, int group = 0) { if (Worn()) sleds.Unharness(null, wolf); p.Group = group; On(p); }
+
+                Again(own); bool taken = Off(other), carted = sleds.HitchGangline(other.Player, wolf, sled, bridle) != null; int told = other.Told.Count(c => c == "sledwerks-harness-not-yours");
+                bool hitched = sleds.HitchGangline(own.Player, wolf, sled, bridle) != null, loosed = sleds.UnhitchGangline(other.Player, wolf), let = sleds.UnhitchGangline(own.Player, wolf), mine = Off(own);
+                Check("a stranger neither takes a harness off nor hitches the wolf nor lets it go, whoever put it on does all three", !taken && !carted && told == 2 && hitched && !loosed && let && mine && Got(own) == "sledwerks:sledharness" && !w.HasAttribute("atlasHarnessGroups"), $"stranger: takes it off {taken}, hitches {carted}, lets go {loosed}, told {told} times. Owner: hitches {hitched}, lets go {let}, takes it off {mine} and gets {Got(own)}");
+
+                Again(own, 7); other.Group = 9; bool wrong = Off(other); other.Group = 7; bool friend = Off(other);
+                // before the owner has a record on this server, nobody can say that they are gone
+                other.Group = 0; Again(own); bool unknown = Off(other);
+                var record = (IServerPlayerData)sapi.PlayerData.GetType().GetMethod("GetOrCreateServerPlayerData").Invoke(sapi.PlayerData, new object[] { own.Player.PlayerUID, "whose-owner" });
+                void Seen(double daysAgo) { var at = DateTime.UtcNow.AddDays(-daysAgo); record.LastJoinDate = at.ToShortDateString() + " " + at.ToShortTimeString(); }          // the way the game writes it
+                Seen(1); record.PlayerGroupMemberships[7] = new PlayerGroupMembership { GroupUid = 7 }; Again(own); w.RemoveAttribute("atlasHarnessGroups"); other.Group = 9; bool oldWrong = Off(other); other.Group = 7; bool oldFriend = Off(other); record.PlayerGroupMemberships.Remove(7); other.Group = 0;
+                Check("somebody of the same group takes a harness off, also one from before groups were written down", !wrong && friend && !oldWrong && oldFriend, $"another group {wrong}, the same {friend}; without the note: another group {oldWrong}, the same {oldFriend}");
+
+                void Belongs(string uid) { if (uid == null) w.RemoveAttribute("ownedby"); else { var tree = new Vintagestory.API.Datastructures.TreeAttribute(); tree.SetString("uid", uid); w["ownedby"] = tree; } }
+                Again(own); Seen(29); bool lately = Off(other); Seen(31); Belongs("somebody-else"); bool owned = Off(other); Belongs(null); bool forgotten = Off(other);
+                Check("a harness is anybody's when whoever put it on has not been here for a month, but not on an animal that has an owner", !unknown && !lately && !owned && forgotten, $"never seen {unknown}, 29 days {lately}, 31 days {forgotten}, 31 days on somebody's animal {owned}");
+
+                Seen(0); Again(other); Belongs(own.Player.PlayerUID); bool ownersWord = Off(own), strangers = On(other); Belongs(null);
+                Check("the owner of an animal takes off a stranger's harness, and a stranger puts none on it", ownersWord && !strangers && other.Told.Contains("sledwerks-animal-not-yours"), $"owner takes it off {ownersWord}, stranger puts one on {strangers}");
+
+                // any item that is there and not ours stands for the harness of another mod, and one that is not there for a mod that is gone
+                Again(own); w.SetString(SledTeamSystem.AttrHarnessItem, "game:stick"); bool foreign = Off(own), still = Worn() && w.GetString(SledTeamSystem.AttrHarnessItem) == "game:stick"; w.SetString(SledTeamSystem.AttrHarnessItem, "amodthatisgone:harness"); bool goneStranger = Off(other), goneOwner = Off(own);
+                Check("a harness of another mod stays on, and one whose mod is gone comes off", !foreign && still && !goneStranger && goneOwner && Got(own) == "sledwerks:sledharness", $"of another mod: comes off {foreign}, unchanged {still}. Of a mod that is gone: for a stranger {goneStranger}, for whoever put it on {goneOwner}, who gets {Got(own)}");
+                Despawn(new[] { wolf });
+            }
             ClearWorld(); yield return .2;
         }
 
@@ -1603,13 +1640,14 @@ namespace SledRobot
                 var unM = draftSys.GetType().GetMethod("Unharness");
                 bool hhHar = eqM != null && (bool)eqM.Invoke(draftSys, new object[] { null, null, wHh });
                 bool hhTagged = wHh.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "") == "horizonshulls:harness";
-                // SledWerks unharnessing an H&H-harnessed wolf must return horizonshulls:harness
-                bool un1 = sleds.Unharness(p1.Player, wHh);
+                // SledWerks leaves the harness of Horizons & Hulls to that mod, which gives back what it was
+                bool left = !sleds.Unharness(p1.Player, wHh) && wHh.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed) && wHh.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "") == "horizonshulls:harness";
+                bool un1 = unM != null && (bool)unM.Invoke(draftSys, new object[] { p1.Player, wHh });
                 string got1 = p1.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack?.Collectible?.Code?.ToString() ?? "";
                 // H&H DraftSystem unharnessing a SledWerks-harnessed wolf must return sledwerks:sledharness
                 bool un2 = unM != null && (bool)unM.Invoke(draftSys, new object[] { p2.Player, wSled });
                 string got2 = p2.Bar.FirstOrDefault(s => !s.Empty)?.Itemstack?.Collectible?.Code?.ToString() ?? "";
-                noTransmute = hhHar && hhTagged && un1 && got1 == "horizonshulls:harness" && un2 && got2 == "sledwerks:sledharness";
+                noTransmute = hhHar && hhTagged && left && un1 && got1 == "horizonshulls:harness" && un2 && got2 == "sledwerks:sledharness";
             }
 
             // 4. Foreign-body handlebar guard: ParkSled must refuse a foreign Horizons & Hulls body even if it holds a sledhandlebar block
