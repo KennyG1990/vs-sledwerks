@@ -1,0 +1,568 @@
+{
+  "code": "sledbag",
+  "class": "SledWerks.SledBag",
+  "entityclass": "GenericContainer",
+  "sidesolid": {
+    "all": false
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "sideao": {
+    "all": false
+  },
+  "rainPermeable": true,
+  "lightAbsorption": 0,
+  "replaceable": 900,
+  "resistance": 1.0,
+  "blockmaterial": "Cloth",
+  "maxstacksize": 8,
+  "sounds": {
+    "place": "game:block/cloth",
+    "hit": "game:block/cloth",
+    "walk": "game:walk/cloth",
+    "break": "game:block/cloth"
+  },
+  "variantgroups": [
+    {
+      "code": "size",
+      "states": [
+        "side",
+        "back"
+      ]
+    },
+    {
+      "code": "lie",
+      "states": [
+        "on",
+        "lying"
+      ]
+    },
+    {
+      "code": "side",
+      "states": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    }
+  ],
+  "shapeByType": {
+    "*-side-on-north": {
+      "base": "block/sledbag-side-on",
+      "rotateY": 0
+    },
+    "*-side-on-east": {
+      "base": "block/sledbag-side-on",
+      "rotateY": 270
+    },
+    "*-side-on-south": {
+      "base": "block/sledbag-side-on",
+      "rotateY": 180
+    },
+    "*-side-on-west": {
+      "base": "block/sledbag-side-on",
+      "rotateY": 90
+    },
+    "*-side-lying-north": {
+      "base": "block/sledbag-side-lying",
+      "rotateY": 0
+    },
+    "*-side-lying-east": {
+      "base": "block/sledbag-side-lying",
+      "rotateY": 270
+    },
+    "*-side-lying-south": {
+      "base": "block/sledbag-side-lying",
+      "rotateY": 180
+    },
+    "*-side-lying-west": {
+      "base": "block/sledbag-side-lying",
+      "rotateY": 90
+    },
+    "*-back-on-north": {
+      "base": "block/sledbag-back-on",
+      "rotateY": 0
+    },
+    "*-back-on-east": {
+      "base": "block/sledbag-back-on",
+      "rotateY": 270
+    },
+    "*-back-on-south": {
+      "base": "block/sledbag-back-on",
+      "rotateY": 180
+    },
+    "*-back-on-west": {
+      "base": "block/sledbag-back-on",
+      "rotateY": 90
+    },
+    "*-back-lying-north": {
+      "base": "block/sledbag-back-lying",
+      "rotateY": 0
+    },
+    "*-back-lying-east": {
+      "base": "block/sledbag-back-lying",
+      "rotateY": 270
+    },
+    "*-back-lying-south": {
+      "base": "block/sledbag-back-lying",
+      "rotateY": 180
+    },
+    "*-back-lying-west": {
+      "base": "block/sledbag-back-lying",
+      "rotateY": 90
+    }
+  },
+  "attributesByType": {
+    "*-side-*": {
+      "atlasMass": 2,
+      "atlasLeaky": true,
+      "atlasHangs": true,
+      "inventoryClassName": "basket",
+      "dialogTitleLangCode": "sledwerks:sledbag-side-title",
+      "quantitySlots": 4,
+      "handbook": {
+        "extraSections": [
+          {
+            "title": "sledwerks:hb-sledbag-use-title",
+            "text": "sledwerks:hb-sledbag-use-text"
+          }
+        ]
+      }
+    },
+    "*-back-*": {
+      "atlasMass": 5,
+      "atlasLeaky": true,
+      "atlasHangs": true,
+      "inventoryClassName": "basket",
+      "dialogTitleLangCode": "sledwerks:sledbag-back-title",
+      "quantitySlots": 10,
+      "handbook": {
+        "extraSections": [
+          {
+            "title": "sledwerks:hb-sledbag-use-title",
+            "text": "sledwerks:hb-sledbag-use-text"
+          }
+        ]
+      }
+    }
+  },
+  "creativeinventory": {
+    "general": [
+      "*-lying-north"
+    ],
+    "mechanics": [
+      "*-lying-north"
+    ]
+  },
+  "collisionBoxesByType": {
+    "*-side-on-north": [
+      {
+        "x1": 0.1625,
+        "y1": 0.225,
+        "z1": 0.0,
+        "x2": 0.8375,
+        "y2": 0.6,
+        "z2": 0.25,
+        "rotateY": 0
+      }
+    ],
+    "*-side-on-east": [
+      {
+        "x1": 0.1625,
+        "y1": 0.225,
+        "z1": 0.0,
+        "x2": 0.8375,
+        "y2": 0.6,
+        "z2": 0.25,
+        "rotateY": 270
+      }
+    ],
+    "*-side-on-south": [
+      {
+        "x1": 0.1625,
+        "y1": 0.225,
+        "z1": 0.0,
+        "x2": 0.8375,
+        "y2": 0.6,
+        "z2": 0.25,
+        "rotateY": 180
+      }
+    ],
+    "*-side-on-west": [
+      {
+        "x1": 0.1625,
+        "y1": 0.225,
+        "z1": 0.0,
+        "x2": 0.8375,
+        "y2": 0.6,
+        "z2": 0.25,
+        "rotateY": 90
+      }
+    ],
+    "*-side-lying-north": [
+      {
+        "x1": 0.1625,
+        "y1": 0.0,
+        "z1": 0.3125,
+        "x2": 0.8375,
+        "y2": 0.4,
+        "z2": 0.6875,
+        "rotateY": 0
+      }
+    ],
+    "*-side-lying-east": [
+      {
+        "x1": 0.1625,
+        "y1": 0.0,
+        "z1": 0.3125,
+        "x2": 0.8375,
+        "y2": 0.4,
+        "z2": 0.6875,
+        "rotateY": 270
+      }
+    ],
+    "*-side-lying-south": [
+      {
+        "x1": 0.1625,
+        "y1": 0.0,
+        "z1": 0.3125,
+        "x2": 0.8375,
+        "y2": 0.4,
+        "z2": 0.6875,
+        "rotateY": 180
+      }
+    ],
+    "*-side-lying-west": [
+      {
+        "x1": 0.1625,
+        "y1": 0.0,
+        "z1": 0.3125,
+        "x2": 0.8375,
+        "y2": 0.4,
+        "z2": 0.6875,
+        "rotateY": 90
+      }
+    ],
+    "*-back-on-north": [
+      {
+        "x1": 0.2062,
+        "y1": -0.575,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.2687,
+        "z2": 0.875,
+        "rotateY": 0
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.2562,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 0.4437,
+        "z2": 0.5375,
+        "rotateY": 0
+      }
+    ],
+    "*-back-on-east": [
+      {
+        "x1": 0.2062,
+        "y1": -0.575,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.2687,
+        "z2": 0.875,
+        "rotateY": 270
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.2562,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 0.4437,
+        "z2": 0.5375,
+        "rotateY": 270
+      }
+    ],
+    "*-back-on-south": [
+      {
+        "x1": 0.2062,
+        "y1": -0.575,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.2687,
+        "z2": 0.875,
+        "rotateY": 180
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.2562,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 0.4437,
+        "z2": 0.5375,
+        "rotateY": 180
+      }
+    ],
+    "*-back-on-west": [
+      {
+        "x1": 0.2062,
+        "y1": -0.575,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.2687,
+        "z2": 0.875,
+        "rotateY": 90
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.2562,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 0.4437,
+        "z2": 0.5375,
+        "rotateY": 90
+      }
+    ],
+    "*-back-lying-north": [
+      {
+        "x1": 0.2062,
+        "y1": 0.0,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.8562,
+        "z2": 0.875,
+        "rotateY": 0
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.8438,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 1.0312,
+        "z2": 0.5375,
+        "rotateY": 0
+      }
+    ],
+    "*-back-lying-east": [
+      {
+        "x1": 0.2062,
+        "y1": 0.0,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.8562,
+        "z2": 0.875,
+        "rotateY": 270
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.8438,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 1.0312,
+        "z2": 0.5375,
+        "rotateY": 270
+      }
+    ],
+    "*-back-lying-south": [
+      {
+        "x1": 0.2062,
+        "y1": 0.0,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.8562,
+        "z2": 0.875,
+        "rotateY": 180
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.8438,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 1.0312,
+        "z2": 0.5375,
+        "rotateY": 180
+      }
+    ],
+    "*-back-lying-west": [
+      {
+        "x1": 0.2062,
+        "y1": 0.0,
+        "z1": 0.125,
+        "x2": 0.7937,
+        "y2": 0.8562,
+        "z2": 0.875,
+        "rotateY": 90
+      },
+      {
+        "x1": 0.1812,
+        "y1": 0.8438,
+        "z1": 0.325,
+        "x2": 0.8187,
+        "y2": 1.0312,
+        "z2": 0.5375,
+        "rotateY": 90
+      }
+    ]
+  },
+  "selectionBoxByType": {
+    "*-side-on-north": {
+      "x1": 0.125,
+      "y1": 0.1875,
+      "z1": 0.0,
+      "x2": 0.875,
+      "y2": 0.6875,
+      "z2": 0.3125,
+      "rotateY": 0
+    },
+    "*-side-on-east": {
+      "x1": 0.125,
+      "y1": 0.1875,
+      "z1": 0.0,
+      "x2": 0.875,
+      "y2": 0.6875,
+      "z2": 0.3125,
+      "rotateY": 270
+    },
+    "*-side-on-south": {
+      "x1": 0.125,
+      "y1": 0.1875,
+      "z1": 0.0,
+      "x2": 0.875,
+      "y2": 0.6875,
+      "z2": 0.3125,
+      "rotateY": 180
+    },
+    "*-side-on-west": {
+      "x1": 0.125,
+      "y1": 0.1875,
+      "z1": 0.0,
+      "x2": 0.875,
+      "y2": 0.6875,
+      "z2": 0.3125,
+      "rotateY": 90
+    },
+    "*-side-lying-north": {
+      "x1": 0.125,
+      "y1": 0.0,
+      "z1": 0.2875,
+      "x2": 0.875,
+      "y2": 0.425,
+      "z2": 0.7125,
+      "rotateY": 0
+    },
+    "*-side-lying-east": {
+      "x1": 0.125,
+      "y1": 0.0,
+      "z1": 0.2875,
+      "x2": 0.875,
+      "y2": 0.425,
+      "z2": 0.7125,
+      "rotateY": 270
+    },
+    "*-side-lying-south": {
+      "x1": 0.125,
+      "y1": 0.0,
+      "z1": 0.2875,
+      "x2": 0.875,
+      "y2": 0.425,
+      "z2": 0.7125,
+      "rotateY": 180
+    },
+    "*-side-lying-west": {
+      "x1": 0.125,
+      "y1": 0.0,
+      "z1": 0.2875,
+      "x2": 0.875,
+      "y2": 0.425,
+      "z2": 0.7125,
+      "rotateY": 90
+    },
+    "*-back-on-north": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 0.45,
+      "z2": 0.95,
+      "rotateY": 0
+    },
+    "*-back-on-east": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 0.45,
+      "z2": 0.95,
+      "rotateY": 270
+    },
+    "*-back-on-south": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 0.45,
+      "z2": 0.95,
+      "rotateY": 180
+    },
+    "*-back-on-west": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 0.45,
+      "z2": 0.95,
+      "rotateY": 90
+    },
+    "*-back-lying-north": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 1.0,
+      "z2": 0.95,
+      "rotateY": 0
+    },
+    "*-back-lying-east": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 1.0,
+      "z2": 0.95,
+      "rotateY": 270
+    },
+    "*-back-lying-south": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 1.0,
+      "z2": 0.95,
+      "rotateY": 180
+    },
+    "*-back-lying-west": {
+      "x1": 0.1812,
+      "y1": 0.0,
+      "z1": 0.1,
+      "x2": 0.8187,
+      "y2": 1.0,
+      "z2": 0.95,
+      "rotateY": 90
+    }
+  },
+  "guiTransform": {
+    "rotation": {
+      "x": -22.6,
+      "y": 40,
+      "z": 0
+    },
+    "scale": 1.3,
+    "origin": {
+      "x": 0.5,
+      "y": 0.3,
+      "z": 0.5
+    }
+  }
+}

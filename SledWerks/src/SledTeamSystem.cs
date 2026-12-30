@@ -1341,7 +1341,9 @@ namespace SledWerks
                 t.LeadGeneration = leadGen;
                 bool alongX = body.Tags.TryGetValue(SledBowTag, out var bow) && bow is "east" or "west";
                 var cells = body.GetBlockPositions();
-                if (cells is { Count: > 0 }) t.HalfWidth = (cells.Max(c => alongX ? c.Z : c.X) - cells.Min(c => alongX ? c.Z : c.X) + 1) * 0.5;
+                // a side bag sticks out by a quarter of a block, not by the whole place it takes up
+                var wide = cells?.Where(c => body.GetBlockCode(c.X, c.Y, c.Z)?.StartsWith("sledwerks:sledbag-side-", StringComparison.Ordinal) != true).ToList();
+                if (wide is { Count: > 0 }) t.HalfWidth = (wide.Max(c => alongX ? c.Z : c.X) - wide.Min(c => alongX ? c.Z : c.X) + 1) * 0.5 + (wide.Count < cells.Count ? 0.25 : 0);
             }
 
             foreach (var bid in teams.Keys.ToList())
@@ -1440,6 +1442,18 @@ namespace SledWerks
             return sat >= 0 && sat < 0.15 ? 0.75 : 1.0;
         }
 
+        BagHold bags;
+        /// <summary>What pulls at the bags of a sled, and what holds them.</summary>
+        public IEnumerable<(BlockPos Cell, double Kg, double Pull, double Holds, int Straps)> BagsOf(Guid sled) => bags?.Look(sled) ?? Enumerable.Empty<(BlockPos, double, double, double, int)>();
+
+        /// <summary>Whoever drives hears of it, or whoever is nearest.</summary>
+        void TellDriver(Guid sled, string key, object[] args)
+        {
+            var who = teams.TryGetValue(sled, out var t) && t.DriverUid != null ? sapi.World.PlayerByUid(t.DriverUid) as IServerPlayer : null;
+            if (who == null && atlas.GetBody(sled) is { } b && sapi.World.NearestPlayer(b.Position.X, b.Position.Y, b.Position.Z) is IServerPlayer near && near.Entity?.Pos.DistanceTo(b.Position) < 16) who = near;
+            Tell(who, key, args);
+        }
+
         void TickSlow(float dt)
         {
             if (atlas == null || sapi == null || SledModSystem.Rests(sapi)) return;
@@ -1450,6 +1464,8 @@ namespace SledWerks
                 RefreshTopology();
             }
             Leading.Update(sapi, atlas.Ropes);
+            bags ??= new BagHold(sapi, atlas, TellDriver);
+            bags.Check(atlas.GetAllBodies().Where(b => b.Tags.ContainsKey(SledTag)), atlas.Ropes);
             if (teams.Count == 0) return;
 
             foreach (var t in teams.Values.ToList())
@@ -1539,6 +1555,7 @@ namespace SledWerks
 
         public void ApplyForces(ISubGridBody body, double dt, ICoreServerAPI api)
         {
+            bags?.Feel(body, dt);
             if (body == null || dt <= 0 || SledModSystem.Rests(api ?? sapi)) return;
             if (topologyDirty) RefreshTopology();
             if (!teams.TryGetValue(body.Id, out var team)) return;

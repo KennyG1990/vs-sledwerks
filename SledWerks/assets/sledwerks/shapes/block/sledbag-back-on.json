@@ -1,0 +1,156 @@
+{
+  "textureWidth": 16,
+  "textureHeight": 16,
+  "textures": {
+    "bag": "game:block/cloth/linen/normal1",
+    "leather": "sledwerks:block/sledleather",
+    "rope": "sledwerks:block/sledrope",
+    "metal": "sledwerks:block/sledmetal",
+    "roll": "game:block/cloth/linen/normal1"
+  },
+  "elements": [
+    {
+      "name": "BackBody",
+      "from": [3.3, -9.4, 2],
+      "to": [12.7, 3.6, 14],
+      "faces": {
+        "north": { "texture": "#bag", "uv": [0, 0, 9.4, 13.0] },
+        "east": { "texture": "#bag", "uv": [0, 0, 12, 13.0] },
+        "south": { "texture": "#bag", "uv": [0, 0, 9.4, 13.0] },
+        "west": { "texture": "#bag", "uv": [0, 0, 12, 13.0] },
+        "up": { "texture": "#bag", "uv": [0, 0, 9.4, 12] },
+        "down": { "texture": "#bag", "uv": [0, 0, 9.4, 12] }
+      }
+    },
+    {
+      "name": "BackBulge",
+      "from": [4.3, -8.6, 1.5],
+      "to": [11.7, 2.6, 14.5],
+      "faces": {
+        "north": { "texture": "#bag", "uv": [0, 0, 7.4, 11.2] },
+        "east": { "texture": "#bag", "uv": [0, 0, 13.0, 11.2] },
+        "south": { "texture": "#bag", "uv": [0, 0, 7.4, 11.2] },
+        "west": { "texture": "#bag", "uv": [0, 0, 13.0, 11.2] },
+        "up": { "texture": "#bag", "uv": [0, 0, 7.4, 13.0] },
+        "down": { "texture": "#bag", "uv": [0, 0, 7.4, 13.0] }
+      }
+    },
+    {
+      "name": "BackLid",
+      "from": [3.0, 3.0, 1.6],
+      "to": [13.0, 4.3, 14.9],
+      "faces": {
+        "north": { "texture": "#leather", "uv": [0, 0, 10.0, 1.3] },
+        "east": { "texture": "#leather", "uv": [0, 0, 13.3, 1.3] },
+        "south": { "texture": "#leather", "uv": [0, 0, 10.0, 1.3] },
+        "west": { "texture": "#leather", "uv": [0, 0, 13.3, 1.3] },
+        "up": { "texture": "#leather", "uv": [0, 0, 10.0, 13.3] },
+        "down": { "texture": "#leather", "uv": [0, 0, 10.0, 13.3] }
+      }
+    },
+    {
+      "name": "BackFlap",
+      "from": [3.0999999999999996, -0.8999999999999999, 14.5],
+      "to": [12.899999999999999, 3.6, 15.1],
+      "faces": {
+        "north": { "texture": "#leather", "uv": [0, 0, 9.8, 4.5] },
+        "east": { "texture": "#leather", "uv": [0, 0, 0.6, 4.5] },
+        "south": { "texture": "#leather", "uv": [0, 0, 9.8, 4.5] },
+        "west": { "texture": "#leather", "uv": [0, 0, 0.6, 4.5] },
+        "up": { "texture": "#leather", "uv": [0, 0, 9.8, 0.6] },
+        "down": { "texture": "#leather", "uv": [0, 0, 9.8, 0.6] }
+      }
+    },
+    {
+      "name": "BackStrap0",
+      "from": [5.367999999999999, -8.8, 15.0],
+      "to": [6.468, 4.5, 15.4],
+      "faces": {
+        "north": { "texture": "#rope", "uv": [0, 0, 1.1, 13.3] },
+        "east": { "texture": "#rope", "uv": [0, 0, 0.5, 13.3] },
+        "south": { "texture": "#rope", "uv": [0, 0, 1.1, 13.3] },
+        "west": { "texture": "#rope", "uv": [0, 0, 0.5, 13.3] },
+        "up": { "texture": "#rope", "uv": [0, 0, 1.1, 0.5] },
+        "down": { "texture": "#rope", "uv": [0, 0, 1.1, 0.5] }
+      }
+    },
+    {
+      "name": "BackBuckle0",
+      "from": [5.167999999999999, -1.5, 15.2],
+      "to": [6.667999999999999, -0.19999999999999996, 15.7],
+      "faces": {
+        "north": { "texture": "#metal", "uv": [0, 0, 1.5, 1.3] },
+        "east": { "texture": "#metal", "uv": [0, 0, 0.5, 1.3] },
+        "south": { "texture": "#metal", "uv": [0, 0, 1.5, 1.3] },
+        "west": { "texture": "#metal", "uv": [0, 0, 0.5, 1.3] },
+        "up": { "texture": "#metal", "uv": [0, 0, 1.5, 0.5] },
+        "down": { "texture": "#metal", "uv": [0, 0, 1.5, 0.5] }
+      }
+    },
+    {
+      "name": "BackStrap1",
+      "from": [10.067999999999998, -8.8, 15.0],
+      "to": [11.167999999999997, 4.5, 15.4],
+      "faces": {
+        "north": { "texture": "#rope", "uv": [0, 0, 1.1, 13.3] },
+        "east": { "texture": "#rope", "uv": [0, 0, 0.5, 13.3] },
+        "south": { "texture": "#rope", "uv": [0, 0, 1.1, 13.3] },
+        "west": { "texture": "#rope", "uv": [0, 0, 0.5, 13.3] },
+        "up": { "texture": "#rope", "uv": [0, 0, 1.1, 0.5] },
+        "down": { "texture": "#rope", "uv": [0, 0, 1.1, 0.5] }
+      }
+    },
+    {
+      "name": "BackBuckle1",
+      "from": [9.867999999999999, -1.5, 15.2],
+      "to": [11.367999999999999, -0.19999999999999996, 15.7],
+      "faces": {
+        "north": { "texture": "#metal", "uv": [0, 0, 1.5, 1.3] },
+        "east": { "texture": "#metal", "uv": [0, 0, 0.5, 1.3] },
+        "south": { "texture": "#metal", "uv": [0, 0, 1.5, 1.3] },
+        "west": { "texture": "#metal", "uv": [0, 0, 0.5, 1.3] },
+        "up": { "texture": "#metal", "uv": [0, 0, 1.5, 0.5] },
+        "down": { "texture": "#metal", "uv": [0, 0, 1.5, 0.5] }
+      }
+    },
+    {
+      "name": "Roll",
+      "from": [2.9, 4.2, 5.2],
+      "to": [13.1, 7.0, 8.6],
+      "faces": {
+        "north": { "texture": "#roll", "uv": [0, 0, 10.2, 2.8] },
+        "east": { "texture": "#roll", "uv": [0, 0, 3.4, 2.8] },
+        "south": { "texture": "#roll", "uv": [0, 0, 10.2, 2.8] },
+        "west": { "texture": "#roll", "uv": [0, 0, 3.4, 2.8] },
+        "up": { "texture": "#roll", "uv": [0, 0, 10.2, 3.4] },
+        "down": { "texture": "#roll", "uv": [0, 0, 10.2, 3.4] }
+      }
+    },
+    {
+      "name": "RollStrapL",
+      "from": [4.6, 4.0, 5.0],
+      "to": [5.6, 7.2, 8.8],
+      "faces": {
+        "north": { "texture": "#rope", "uv": [0, 0, 1.0, 3.2] },
+        "east": { "texture": "#rope", "uv": [0, 0, 3.8, 3.2] },
+        "south": { "texture": "#rope", "uv": [0, 0, 1.0, 3.2] },
+        "west": { "texture": "#rope", "uv": [0, 0, 3.8, 3.2] },
+        "up": { "texture": "#rope", "uv": [0, 0, 1.0, 3.8] },
+        "down": { "texture": "#rope", "uv": [0, 0, 1.0, 3.8] }
+      }
+    },
+    {
+      "name": "RollStrapR",
+      "from": [10.4, 4.0, 5.0],
+      "to": [11.4, 7.2, 8.8],
+      "faces": {
+        "north": { "texture": "#rope", "uv": [0, 0, 1.0, 3.2] },
+        "east": { "texture": "#rope", "uv": [0, 0, 3.8, 3.2] },
+        "south": { "texture": "#rope", "uv": [0, 0, 1.0, 3.2] },
+        "west": { "texture": "#rope", "uv": [0, 0, 3.8, 3.2] },
+        "up": { "texture": "#rope", "uv": [0, 0, 1.0, 3.8] },
+        "down": { "texture": "#rope", "uv": [0, 0, 1.0, 3.8] }
+      }
+    }
+  ]
+}

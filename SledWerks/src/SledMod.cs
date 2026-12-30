@@ -58,6 +58,7 @@ namespace SledWerks
             api.RegisterBlockClass("SledWerks.SledRunner", typeof(BlockSledRunner));
             api.RegisterBlockClass("SledWerks.SledDeck", typeof(BlockSledDeck));
             api.RegisterBlockClass("SledWerks.SledBed", typeof(BlockSledBed));
+            api.RegisterBlockClass("SledWerks.SledBag", typeof(BlockSledBag));
             api.RegisterBlockClass("SledWerks.SledHandlebar", typeof(BlockSledHandlebar));
             api.RegisterItemClass("SledWerks.SledHarness", typeof(ItemSledHarness));
             api.RegisterItemClass("SledWerks.Gangline", typeof(ItemGangline));
@@ -228,9 +229,31 @@ namespace SledWerks
             world.BlockAccessor.ExchangeBlock(b.Id, pos);
         }
 
+        // The big bag reaches down onto the bed, into the bed's own place. Whoever points at it there means the bag.
+        Cuboidf[] withBag;
+        public override Cuboidf[] GetSelectionBoxes(IBlockAccessor ba, BlockPos pos)
+        {
+            var own = base.GetSelectionBoxes(ba, pos); if (own is not { Length: 1 } || ba.GetBlock(pos.UpCopy()) is not BlockSledBag { Big: true, CollisionBoxes: { Length: > 0 } low }) return own;
+            return withBag ??= new[] { own[0], new Cuboidf(low[0].X1, own[0].Y2 - .1f, low[0].Z1, low[0].X2, 1, low[0].Z2) };
+        }
+        static bool MeansTheBag(BlockSelection sel, BlockPos pos) => sel is { SelectionBoxIndex: 1 } && pos.Equals(sel.Position);
+
         public override bool OnBlockInteractStart(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel)
         {
-            // Rope, harness and snow hook are meant for the sled itself, not for what lies in it.
+            if (blockSel is { SelectionBoxIndex: 1 }) { blockSel = blockSel.Clone(); blockSel.Position = blockSel.Position.UpCopy(); blockSel.SelectionBoxIndex = 0; }
+            return Open(world, byPlayer, blockSel);
+        }
+        public override void OnBlockBroken(IWorldAccessor world, BlockPos pos, IPlayer byPlayer, float dropQuantityMultiplier = 1)
+        {
+            if (MeansTheBag(byPlayer?.CurrentBlockSelection, pos) && world.BlockAccessor.GetBlock(pos.UpCopy()) is BlockSledBag bag) bag.OnBlockBroken(world, pos.UpCopy(), byPlayer, dropQuantityMultiplier);
+            else base.OnBlockBroken(world, pos, byPlayer, dropQuantityMultiplier);
+        }
+        public override string GetPlacedBlockName(IWorldAccessor world, BlockPos pos) =>
+            world is IClientWorldAccessor c && MeansTheBag(c.Player?.CurrentBlockSelection, pos) && world.BlockAccessor.GetBlock(pos.UpCopy()) is BlockSledBag bag ? bag.GetPlacedBlockName(world, pos.UpCopy()) : base.GetPlacedBlockName(world, pos);
+
+        public static bool Open(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel)
+        {
+            // Rope, harness, bags and snow hook are meant for the sled itself, not for what lies in it.
             string held = byPlayer?.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Collectible?.Code?.Domain;
             if (held is "ropewerks" or "sledwerks") return false;
             if (blockSel?.Position == null || !world.Claims.TryAccess(byPlayer, blockSel.Position, EnumBlockAccessFlags.Use)) return false;
@@ -620,6 +643,7 @@ namespace SledWerks
                 hud?.Update(status);
             });
 
+            if (api.ModLoader.GetModSystem<RopeWerks.RopeTouch>() is { } touch) touch.HandsFull += () => status?.Driving == true;
             api.Input.InWorldAction += OnAction;
             api.Event.MouseDown += OnMouseDown;
             fxListenerId = api.Event.RegisterGameTickListener(TickFx, 150);
