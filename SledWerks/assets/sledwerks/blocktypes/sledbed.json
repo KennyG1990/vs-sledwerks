@@ -36,7 +36,11 @@
       "code": "part",
       "states": [
         "bed",
-        "bow"
+        "bow",
+        "bedleft",
+        "bedright",
+        "bowleft",
+        "bowright"
       ]
     },
     {
@@ -110,6 +114,38 @@
       "base": "block/sledbed",
       "rotateY": 90
     },
+    "*-bedleft-north": {
+      "base": "block/sledbed-left",
+      "rotateY": 0
+    },
+    "*-bedleft-east": {
+      "base": "block/sledbed-left",
+      "rotateY": 270
+    },
+    "*-bedleft-south": {
+      "base": "block/sledbed-left",
+      "rotateY": 180
+    },
+    "*-bedleft-west": {
+      "base": "block/sledbed-left",
+      "rotateY": 90
+    },
+    "*-bedright-north": {
+      "base": "block/sledbed-right",
+      "rotateY": 0
+    },
+    "*-bedright-east": {
+      "base": "block/sledbed-right",
+      "rotateY": 270
+    },
+    "*-bedright-south": {
+      "base": "block/sledbed-right",
+      "rotateY": 180
+    },
+    "*-bedright-west": {
+      "base": "block/sledbed-right",
+      "rotateY": 90
+    },
     "*-bow-north": {
       "base": "block/sledbow",
       "rotateY": 0
@@ -124,6 +160,38 @@
     },
     "*-bow-west": {
       "base": "block/sledbow",
+      "rotateY": 90
+    },
+    "*-bowleft-north": {
+      "base": "block/sledbow-left",
+      "rotateY": 0
+    },
+    "*-bowleft-east": {
+      "base": "block/sledbow-left",
+      "rotateY": 270
+    },
+    "*-bowleft-south": {
+      "base": "block/sledbow-left",
+      "rotateY": 180
+    },
+    "*-bowleft-west": {
+      "base": "block/sledbow-left",
+      "rotateY": 90
+    },
+    "*-bowright-north": {
+      "base": "block/sledbow-right",
+      "rotateY": 0
+    },
+    "*-bowright-east": {
+      "base": "block/sledbow-right",
+      "rotateY": 270
+    },
+    "*-bowright-south": {
+      "base": "block/sledbow-right",
+      "rotateY": 180
+    },
+    "*-bowright-west": {
+      "base": "block/sledbow-right",
       "rotateY": 90
     }
   },
@@ -185,32 +253,224 @@
       "*-bed-north"
     ]
   },
-  "collisionBox": {
-    "x1": 0.1,
-    "y1": 0,
-    "z1": 0,
-    "x2": 0.9,
-    "y2": 0.41,
-    "z2": 1,
-    "rotateYByType": {
-      "*-north": 0,
-      "*-east": 270,
-      "*-south": 180,
-      "*-west": 90
+  "collisionBoxByType": {
+    "*left-north": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 0
+    },
+    "*left-east": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 270
+    },
+    "*left-south": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 180
+    },
+    "*left-west": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 90
+    },
+    "*right-north": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 0
+    },
+    "*right-east": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 270
+    },
+    "*right-south": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 180
+    },
+    "*right-west": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 90
+    },
+    "*-north": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 0
+    },
+    "*-east": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 270
+    },
+    "*-south": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 180
+    },
+    "*-west": {
+      "x1": 0.1,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.9,
+      "y2": 0.41,
+      "z2": 1,
+      "rotateY": 90
     }
   },
-  "selectionBox": {
-    "x1": 0.08,
-    "y1": 0,
-    "z1": 0,
-    "x2": 0.92,
-    "y2": 0.66,
-    "z2": 1,
-    "rotateYByType": {
-      "*-north": 0,
-      "*-east": 270,
-      "*-south": 180,
-      "*-west": 90
+  "selectionBoxByType": {
+    "*left-north": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 0
+    },
+    "*left-east": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 270
+    },
+    "*left-south": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 180
+    },
+    "*left-west": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 1,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 90
+    },
+    "*right-north": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 0
+    },
+    "*right-east": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 270
+    },
+    "*right-south": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 180
+    },
+    "*right-west": {
+      "x1": 0,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 90
+    },
+    "*-north": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 0
+    },
+    "*-east": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 270
+    },
+    "*-south": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 180
+    },
+    "*-west": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 0.66,
+      "z2": 1,
+      "rotateY": 90
     }
   },
   "guiTransform": {

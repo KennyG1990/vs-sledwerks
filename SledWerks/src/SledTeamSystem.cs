@@ -200,8 +200,6 @@ namespace SledWerks
         public const string GanglineKind = "sledwerks:gangline";
         public const string SnowHookKind = "sledwerks:snowhook";
         public const int MaxGanglineAnimals = 8;
-        const int MaxSledBlocks = 128;
-        const int MaxSledRadius = 12;
 
         public sealed class TraceLink
         {
@@ -887,18 +885,8 @@ namespace SledWerks
         {
             body = null;
             if (sapi == null || atlas == null || handlebarPos == null) return false;
-            var ba = sapi.World.BlockAccessor;
-            if (ba.GetBlock(handlebarPos) is not BlockSledHandlebar bar) return false;
-            if (!atlas.TryScanBuild(handlebarPos, MaxSledRadius, out var blocks, out var why))
-            {
-                by?.SendIngameError("sledwerks-scan", why);
-                return false;
-            }
-            if (blocks.Count == 0 || blocks.Count > MaxSledBlocks)
-            {
-                Tell(by, "sled-toobig", blocks.Count, MaxSledBlocks);
-                return false;
-            }
+            if (sapi.World.BlockAccessor.GetBlock(handlebarPos) is not BlockSledHandlebar bar) return false;
+            if (SledShape.Find(sapi.World, handlebarPos, out var why, out var with) is not { } blocks) { Tell(by, why, with); return false; }
             if (by != null && blocks.Any(p => !sapi.World.Claims.TryAccess(by, p, EnumBlockAccessFlags.BuildOrBreak))) return false;
             var assembled = atlas.Assemble("sled", blocks);
             if (assembled == null) return false;
@@ -934,6 +922,7 @@ namespace SledWerks
 
             if (!SledModSystem.MayUse(sapi.World, by, body, cell)) return;
             if (sneak) { ParkSled(by, body); return; }
+            if (body.GetBlockCode(cell.X, cell.Y, cell.Z)?.StartsWith("sledwerks:sledhandlebar-low", StringComparison.Ordinal) != true) { Tell(by, "sled-old-ready"); return; }
             RefreshTopology();
             var team = GetOrCreateTeam(body);
             if (team.DriverUid == by.PlayerUID) { ReleaseHandlebar(team, by); return; }
@@ -1008,6 +997,8 @@ namespace SledWerks
                     probe.Set(tx, ty, tz);
                     if (!BlockGivesWay(ba.GetBlock(probe, BlockLayersAccess.Solid))) { ok = false; break; }
                     if (by != null && sapi.World.Claims.TestAccess(by, probe, EnumBlockAccessFlags.BuildOrBreak) != EnumWorldAccessResponse.Granted) { ok = false; break; }
+                    // Right next to another sled the two would become one wide one.
+                    if (plan[i].Block is BlockSledBed or BlockSledHandlebar) foreach (var f in BlockFacing.HORIZONTALS) if (ba.GetBlock(probe.Set(tx + f.Normali.X, ty, tz + f.Normali.Z)) is BlockSledBed or BlockSledHandlebar) ok = false;
                 }
                 if (ok) { shift = d; break; }
             }
@@ -1255,23 +1246,6 @@ namespace SledWerks
         /// <summary>How far ahead of the sled a pair runs. The first pair needs this much rope, every further pair 2.2 blocks more.</summary>
         static double RowLength(int row) => 2.8 + row * 2.2;
 
-        /// <summary>Whether an animal is under the deck, with its nose or its tail between two runners: there it gets out to neither side, and before it nothing is in the way.</summary>
-        static bool Under(ISubGridBody body, SledTeam team, Vec3d at)
-        {
-            if (!body.Tags.TryGetValue(SledBowTag, out var bow) || BlockFacing.FromCode(bow) is not { } to) return false;
-            var p = body.WorldToLocal(at); int fx = to.Normali.X, fz = to.Normali.Z, y = (int)Math.Floor(p.Y + 0.3), across = (int)Math.Ceiling(team.HalfWidth * 2);
-            bool Solid(int x, int z) => body.GetBlockCode(x, y, z) != null;
-            bool Beside(int x, int z, int s) { for (int k = 1; k <= across; k++) if (Solid(x - s * fz * k, z + s * fx * k)) return true; return false; }
-            for (int end = -1; end <= 1; end += 2)
-            {
-                int x = (int)Math.Floor(p.X + fx * end * 0.5), z = (int)Math.Floor(p.Z + fz * end * 0.5);
-                if (!Beside(x, z, -1) || !Beside(x, z, 1)) continue;
-                for (int k = 0; k <= team.Long; k++) if (Solid(x + fx * k, z + fz * k)) return false;
-                return true;
-            }
-            return false;
-        }
-
         /// <summary>
         /// A rope from RopeWerks between a harnessed animal and a sled is a towline like any other. The first free place in the team is its own,
         /// and as much of the rope is let out as that place needs. A rope that is too short leaves the animal running beside the pair behind.
@@ -1306,6 +1280,7 @@ namespace SledWerks
                 int row = slot / 2, side = (slot & 1) == 0 ? -1 : 1;
                 string place = FormattableString.Invariant($"gang:row={row};side={side}");
                 r.Note = string.IsNullOrEmpty(r.Note) ? place : r.Note + ";" + place;
+                if (SledShape.Bridle(body, aEnt ? r.B : r.A) is { } middle) atlas.TieRope(r.Id, aEnt, middle);
                 hands?.DrawIn(r.Id, Math.Min(RowLength(row), r.Full));
                 if (r.Full < RowLength(row) - 0.05) Tell(near, "towrope-short", r.Full.ToString("0.#"), RowLength(row).ToString("0.#"));
                 else Tell(near, "gangline-hitched", row + 1, Lang.GetL(near?.LanguageCode ?? "en", side < 0 ? "sledwerks:sled-side-left" : "sledwerks:sled-side-right"), count + 1);
@@ -1925,9 +1900,7 @@ namespace SledWerks
                         if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
                         // past the sled on the side where it is, whatever its place: the other way round there is the sled in between
                         double clear = team.HalfWidth + 0.65, by = Math.Abs(curLat) > 0.3 ? Math.Sign(curLat) : link.GangSide, passLat = GameMath.Clamp((by * clear - curLat) * 3.0, -2.2, 2.2);
-                        // under the deck the runners are in the way on both sides, and the only way out is on to the bow
-                        bool under = Under(body, team, ent.Pos.XYZ); if (under) passLat = 0.0;
-                        double passV = Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (under || Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
+                        double passV = Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
                         RunFree(passV, passLat, slides || outrun ? 0.0 : maxPullN);
                         Breathe();
                         continue;
@@ -2092,7 +2065,7 @@ namespace SledWerks
         }
 
         /// <summary>
-        /// Whoever drives and wants to go slower than the sled does drags a foot: half of 80 kg on snow, next to nothing on ice. From a run an empty small sled stands after some ten blocks, one of 460 kg after thirty to forty. In a hurry there is the claw.
+        /// Whoever drives and wants to go slower than the sled does drags a foot: half of 80 kg on snow, next to nothing on ice. From a run an empty narrow sled stands after some ten blocks, one of 460 kg after thirty to forty. In a hurry there is the claw.
         /// </summary>
         void DragFoot(SledTeam team, ISubGridBody body, int pace, double along, double dirX, double dirZ, double dt)
         {

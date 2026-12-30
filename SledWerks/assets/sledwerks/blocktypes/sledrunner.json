@@ -15,6 +15,11 @@
  "replaceable": 900,
  "resistance": 2.0,
  "maxstacksize": 16,
+ "dropsByType": {
+  "*-wood-*": [{ "type": "item", "code": "game:plank-oak", "quantity": { "avg": 4 } }],
+  "*-bone-*": [{ "type": "item", "code": "game:plank-oak", "quantity": { "avg": 2 } }, { "type": "item", "code": "game:bone", "quantity": { "avg": 2 } }],
+  "*-iron-*": [{ "type": "item", "code": "game:plank-oak", "quantity": { "avg": 2 } }, { "type": "item", "code": "game:rod-iron", "quantity": { "avg": 1 } }]
+ },
  "blockmaterial": "Wood",
  "sounds": {
   "place": "game:block/planks",
@@ -68,47 +73,18 @@
   "*-wood-*": {
    "atlasMass": 16,
    "atlasRunner": "wood",
-   "handbook": {
-    "extraSections": [
-     {
-      "title": "sledwerks:hb-sledrunner-use-title",
-      "text": "sledwerks:hb-sledrunner-use-text"
-     }
-    ]
-   }
+   "handbook": { "exclude": true }
   },
   "*-bone-*": {
    "atlasMass": 20,
    "atlasRunner": "bone",
-   "handbook": {
-    "extraSections": [
-     {
-      "title": "sledwerks:hb-sledrunner-use-title",
-      "text": "sledwerks:hb-sledrunner-use-text"
-     }
-    ]
-   }
+   "handbook": { "exclude": true }
   },
   "*-iron-*": {
    "atlasMass": 28,
    "atlasRunner": "iron",
-   "handbook": {
-    "extraSections": [
-     {
-      "title": "sledwerks:hb-sledrunner-use-title",
-      "text": "sledwerks:hb-sledrunner-use-text"
-     }
-    ]
-   }
+   "handbook": { "exclude": true }
   }
- },
- "creativeinventory": {
-  "general": [
-   "*-north"
-  ],
-  "mechanics": [
-   "*-north"
-  ]
  },
  "collisionSelectionBoxByType": {
   "*-north": { "x1": 0.25, "y1": 0.0, "z1": 0.0, "x2": 0.75, "y2": 1.0, "z2": 1.0, "rotateY": 0 },
