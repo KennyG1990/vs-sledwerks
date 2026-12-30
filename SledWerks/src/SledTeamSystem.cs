@@ -612,6 +612,7 @@ namespace SledWerks
         public IRope HitchGangline(IServerPlayer by, Entity animal, ISubGridBody body, Vec3d localAt, BlockPos cell = null, int? forceRow = null, int? forceSide = null)
         {
             if (atlas == null || animal == null || !animal.Alive || body == null) return null;
+            if (SledShape.Old(body)) { Tell(by, "sled-old-ready"); return null; }
             if (!animal.WatchedAttributes.GetBool(AttrHarnessed))
             {
                 Tell(by, "gangline-not-harnessed");
@@ -1266,14 +1267,15 @@ namespace SledWerks
                 Guid bid = aEnt ? r.B.BodyId : r.A.BodyId;
                 if (atlas.GetBody(bid) is not { } body || !body.Tags.ContainsKey(SledTag)) continue;
                 if (sapi.World.GetEntityById(aEnt ? r.A.EntityId : r.B.EntityId) is not { Alive: true } ent || !ent.WatchedAttributes.GetBool(AttrHarnessed)) continue;
+                var near = sapi.World.NearestPlayer(ent.Pos.X, ent.Pos.Y, ent.Pos.Z) as IServerPlayer;
+                if (near?.Entity == null || near.Entity.Pos.DistanceTo(ent.Pos) > 12) near = null;
+                if (SledShape.Old(body)) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "sled-old-ready"); continue; }
                 var used = new bool[MaxGanglineAnimals]; int count = 0;
                 foreach (var o in atlas.Ropes)
                 {
                     if (!((o.A.Tie == RopeTie.Body && o.A.BodyId == bid) || (o.B.Tie == RopeTie.Body && o.B.BodyId == bid)) || !TryParseGangNote(o.Note, out int ur, out int us)) continue;
                     used[ur * 2 + (us < 0 ? 0 : 1)] = true; count++;
                 }
-                var near = sapi.World.NearestPlayer(ent.Pos.X, ent.Pos.Y, ent.Pos.Z) as IServerPlayer;
-                if (near?.Entity == null || near.Entity.Pos.DistanceTo(ent.Pos) > 12) near = null;
                 int slot = Array.IndexOf(used, false);
                 if (slot < 0) { if (toldFull.Add(r.Id)) Tell(near, "gangline-full"); continue; }
                 toldFull.Remove(r.Id);
@@ -1301,7 +1303,7 @@ namespace SledWerks
 
             rebuildBuf.Clear();
             hitchedEntities.Clear();
-            var hookedBodies = new HashSet<Guid>();
+            var hookedBodies = new HashSet<Guid>(); List<(IRope Rope, bool SledIsB, Entity Animal)> letGo = null; Dictionary<Guid, bool> old = null;
             foreach (var r in ropes)
             {
                 if (r.Spec?.Kind == SnowHookKind)
@@ -1321,6 +1323,8 @@ namespace SledWerks
                 long eid = aEnt ? r.A.EntityId : r.B.EntityId;
                 if (sapi.World.GetEntityById(eid) is not { Alive: true } ent) continue;
                 if (!ent.WatchedAttributes.GetBool(AttrHarnessed)) continue;
+                old ??= new(); if (!old.TryGetValue(bid, out bool pullsNoMore)) old[bid] = pullsNoMore = SledShape.Old(body);
+                if (pullsNoMore) { (letGo ??= new()).Add((r, aEnt, ent)); continue; }
                 string draftId = ent.WatchedAttributes.GetString(AttrDraftId, "");
                 if (string.IsNullOrEmpty(draftId)) draftId = ent.WatchedAttributes.GetString(LegacyAttrDraftId, "");
                 var spec = Registry.GetById(draftId);
@@ -1349,6 +1353,13 @@ namespace SledWerks
                     GangSide = gSide,
                     Generation = ent.WatchedAttributes.GetInt("generation", 0)
                 });
+            }
+
+            // Nobody drives the old high sled any more, so its team is let go. An old towline never cost anything and is gone, a coil stays with the wolf until somebody takes it, and the harness stays on.
+            foreach (var (rope, sledIsB, animal) in letGo ?? new())
+            {
+                if (rope.Spec?.Kind == GanglineKind) atlas.RemoveRope(rope.Id); else atlas.TieRope(rope.Id, sledIsB, RopeEnd.Loose());
+                animal.Attributes?.SetBool("atlasSimValid", false); animal.Attributes?.SetDouble("atlasPullFx", 0); animal.Attributes?.SetDouble("atlasPullFz", 0); topologyDirty = true;
             }
 
             void FinalizeTeam(SledTeam t, ISubGridBody body)

@@ -85,6 +85,9 @@ namespace SledWerks
             return found;
         }
 
+        /// <summary>Whether this is the high sled of an older version: its handlebar stands on a deck and is no stern.</summary>
+        internal static bool Old(ISubGridBody sled) => sled.GetBlockPositions().Any(c => sled.GetBlockCode(c.X, c.Y, c.Z) is { } code && code.StartsWith("sledwerks:sledhandlebar-", StringComparison.Ordinal) && !code.StartsWith("sledwerks:sledhandlebar-low", StringComparison.Ordinal));
+
         /// <summary>The bow of a wide sled has its bridle in the middle, and every rope that is tied to one of its halves comes to it. Null where the knot is right as it is.</summary>
         internal static RopeEnd Bridle(ISubGridBody sled, RopeEnd knot)
         {
