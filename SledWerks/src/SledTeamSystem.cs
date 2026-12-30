@@ -223,6 +223,7 @@ namespace SledWerks
             internal bool Caught;
             /// <summary>For how long it has given way so that its rope can be drawn in, in seconds.</summary>
             internal double GaveWay;
+            internal bool GivesWay;
         }
 
         public sealed class SledTeam
@@ -1307,7 +1308,14 @@ namespace SledWerks
         readonly HashSet<Guid> toldFull = new(), seenSleds = new();
         void GiveRopesTheirPlaces()
         {
-            foreach (var r in atlas.Ropes.ToList())
+            // The ropes come in no order. When a sled is readied with several wolves tied to it, those of whoever readied it go first, or a stranger's among them would send them all away.
+            int Stranger(IRope r)
+            {
+                if (r.Spec?.Kind?.StartsWith("ropewerks:coil-", StringComparison.Ordinal) != true || TryParseGangNote(r.Note, out _, out _)) return 0;
+                var (tied, sled) = r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Body ? (r.A, r.B) : r.B.Tie == RopeTie.Entity && r.A.Tie == RopeTie.Body ? (r.B, r.A) : (null, null);
+                return tied != null && atlas.GetBody(sled.BodyId)?.Tags.GetValueOrDefault(ReadiedByTag) is { } uid && sapi.World.GetEntityById(tied.EntityId) is { } animal && !Whose.IsOf(sapi, uid, animal) ? 1 : 0;
+            }
+            foreach (var r in atlas.Ropes.OrderBy(Stranger).ToList())
             {
                 if (r.Spec?.Kind?.StartsWith("ropewerks:coil-", StringComparison.Ordinal) != true) continue;
                 // The animal died, or one end was untied: the place is free for the next one.
@@ -1322,15 +1330,20 @@ namespace SledWerks
                 var near = sapi.World.NearestPlayer(ent.Pos.X, ent.Pos.Y, ent.Pos.Z) as IServerPlayer;
                 if (near?.Entity == null || near.Entity.Pos.DistanceTo(ent.Pos) > 12) near = null;
                 if (SledShape.Old(body)) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "sled-old-ready"); continue; }
-                var used = new bool[MaxGanglineAnimals]; int count = 0; string whose = null;
+                var used = new bool[MaxGanglineAnimals]; int count = 0; string whose = null; bool elsewhere = false;
                 foreach (var o in atlas.Ropes)
                 {
+                    elsewhere |= (o.A.Tie == RopeTie.Entity && o.A.EntityId == ent.EntityId && o.B.Tie == RopeTie.Body || o.B.Tie == RopeTie.Entity && o.B.EntityId == ent.EntityId && o.A.Tie == RopeTie.Body) && TryParseGangNote(o.Note, out _, out _);
                     if (!((o.A.Tie == RopeTie.Body && o.A.BodyId == bid) || (o.B.Tie == RopeTie.Body && o.B.BodyId == bid)) || !TryParseGangNote(o.Note, out int ur, out int us)) continue;
                     used[ur * 2 + (us < 0 ? 0 : 1)] = true; count++;
                     if (whose == null && (o.A.Tie == RopeTie.Entity ? o.A.EntityId : o.B.Tie == RopeTie.Entity ? o.B.EntityId : 0) is > 0 and var id && sapi.World.GetEntityById(id) is { Alive: true } there && there.WatchedAttributes.GetBool(AttrHarnessed)) Whose.Together(sapi, there, ent, out whose);
                 }
                 // A stranger's wolf in the team would keep its people from the bar, and nobody at all could drive it. So the rope comes off the sled again.
                 if (whose != null) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "team-not-yours", whose); continue; }
+                // Nor is it driven away by somebody who has the bar in hand already and could not take it now.
+                if (teams.TryGetValue(bid, out var held) && held.DriverUid != null && held.Driver is { } driver && !Whose.MayHandle(sapi, driver, ent, out whose)) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "harness-not-yours", whose); continue; }
+                // One animal has one place. A second rope on it is only a rope, until the first one is gone.
+                if (elsewhere) { if (toldFull.Add(r.Id)) Tell(near, "gangline-already-hitched"); continue; }
                 int slot = Array.IndexOf(used, false);
                 if (slot < 0) { if (toldFull.Add(r.Id)) Tell(near, "gangline-full"); continue; }
                 toldFull.Remove(r.Id);
@@ -1408,6 +1421,9 @@ namespace SledWerks
                     Satiety = was != null && was.LastSyncedSatiety == satVal ? was.Satiety : satVal,
                     HungerMul = was?.HungerMul ?? 1.0,
                     ToldHunger = was?.ToldHunger ?? -1,
+                    LastX = was?.LastX ?? 0, LastZ = was?.LastZ ?? 0, Stood = was?.Stood ?? 0,
+                    GaveWay = was?.GaveWay ?? 0,
+                    GivesWay = was?.GivesWay ?? false,
                     GangRow = gRow,
                     GangSide = gSide,
                     Generation = ent.WatchedAttributes.GetInt("generation", 0)
@@ -1966,7 +1982,7 @@ namespace SledWerks
                     double ahead = dxH * dirX + dzH * dirZ + since, place = Math.Min(RowLength(link.GangRow), r.Full);
                     if (Math.Max(ahead, dxH * headX + dzH * headZ + since) < Math.Min(1.0, place * 0.4))
                     {
-                        lining = true;
+                        lining = true; link.GaveWay = 0; link.GivesWay = false;
                         if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
                         // past the sled on the side where it is, whatever its place: the other way round there is the sled in between
                         double clear = team.HalfWidth + 0.65, by = Math.Abs(curLat) > 0.3 ? Math.Sign(curLat) : link.GangSide, passLat = GameMath.Clamp((by * clear - curLat) * 3.0, -2.2, 2.2);
@@ -1981,8 +1997,9 @@ namespace SledWerks
                     // They wait for the one that has to get past, but not right before a sled that comes on behind them: then they keep their places and let the ropes hang.
                     if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - 0.6 - ahead, 0.0, 1.5) : 0.8);
                     // One that comes round the sled is past its place before its rope is in, and a tight rope does not come in. So it gives way until no more than a tenth of a block is too much. A whole block takes two seconds. If the rope is caught somewhere that ends after three, and it pulls at the length it has.
-                    if (r.Length <= place + 0.1) link.GaveWay = 0;
-                    else if (!team.LiningOut && r.Spec?.Kind != GanglineKind && ahead > place - 0.3 && link.GaveWay < 3.0)
+                    // Only under way: before a sled that stands nobody gives way, or it would stand for good. From 2.5 blocks a second on she coasts for those two seconds, even when nobody else pulls.
+                    if (r.Length <= place + 0.1) { link.GaveWay = 0; link.GivesWay = false; }
+                    else if (link.GivesWay = !team.LiningOut && !slides && !outrun && r.Spec?.Kind != GanglineKind && ahead > place - 0.3 && link.GaveWay < 3.0 && vBodyAlong > (link.GivesWay ? 0.8 : 2.5))
                     {
                         link.GaveWay += dt;
                         RunFree(Math.Max(0.0, vBodyAlong - 0.8), latV, 0.0);

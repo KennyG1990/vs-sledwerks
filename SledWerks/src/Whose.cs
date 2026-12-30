@@ -62,6 +62,13 @@ namespace SledWerks
             whose = NameOf(sapi, owner); return false;
         }
 
+        /// <summary>The same for somebody who need not be there: whether the harness is theirs or nobody's, or the animal is, or they share a group with whoever put it on.</summary>
+        public static bool IsOf(ICoreServerAPI sapi, string uid, Entity animal)
+        {
+            string owner = animal.WatchedAttributes.GetString(SledTeamSystem.AttrOwner);
+            return string.IsNullOrEmpty(owner) || owner == uid || Master(animal) == uid || GroupsOf(sapi, uid, null).Intersect(GroupsOf(sapi, owner, animal.WatchedAttributes.GetString(AttrGroups))).Any();
+        }
+
         /// <summary>
         /// Whether two animals in harness may go before one sled: somebody has to be able to drive them both. If not, whose harness the first one wears.
         /// Nobody is asked who tied the rope, for that is not known. It goes by the two harnesses alone.
@@ -69,7 +76,7 @@ namespace SledWerks
         public static bool Together(ICoreServerAPI sapi, Entity one, Entity other, out string whose)
         {
             whose = null; string a = one.WatchedAttributes.GetString(SledTeamSystem.AttrOwner), b = other.WatchedAttributes.GetString(SledTeamSystem.AttrOwner), mine = Master(one), yours = Master(other);
-            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a == b || mine == b || yours == a) return true;
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a == b || mine == b || yours == a || !string.IsNullOrEmpty(mine) && mine == yours) return true;
             if (GroupsOf(sapi, a, one.WatchedAttributes.GetString(AttrGroups)).Intersect(GroupsOf(sapi, b, other.WatchedAttributes.GetString(AttrGroups))).Any()) return true;
             if (string.IsNullOrEmpty(mine) && LongAway(sapi, a) || string.IsNullOrEmpty(yours) && LongAway(sapi, b)) return true;
             whose = NameOf(sapi, a); return false;
