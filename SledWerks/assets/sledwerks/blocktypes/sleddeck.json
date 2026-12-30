@@ -16,6 +16,7 @@
  "replaceable": 900,
  "resistance": 2.0,
  "maxstacksize": 32,
+ "drops": [{ "type": "item", "code": "game:plank-oak", "quantity": { "avg": 1 } }],
  "blockmaterial": "Wood",
  "sounds": {
   "place": "game:block/planks",
@@ -43,22 +44,7 @@
  "attributes": {
   "atlasMass": 30,
   "atlasLeaky": true,
-  "handbook": {
-   "extraSections": [
-    {
-     "title": "sledwerks:hb-sleddeck-use-title",
-     "text": "sledwerks:hb-sleddeck-use-text"
-    }
-   ]
-  }
- },
- "creativeinventory": {
-  "general": [
-   "*-north"
-  ],
-  "mechanics": [
-   "*-north"
-  ]
+  "handbook": { "exclude": true }
  },
  "collisionSelectionBox": {
   "x1": 0.0,
