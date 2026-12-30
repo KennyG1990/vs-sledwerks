@@ -41,7 +41,7 @@
  "item-snowhook": "Snow hook",
  "itemdesc-snowhook": "A twin-fluke iron anchor on a length of rope. Stake it into snow or soft earth near a sled to hold your team while you step away.",
  "hb-snowhook-use-title": "Staking a snow hook",
- "hb-snowhook-use-text": "Hold the <a href=\"handbook://item-sledwerks:snowhook\">snow hook</a> and right-click snow or soil within 8 blocks of a sled to stake the team fast. Right-click the staked ground (or Sneak + right-click near the sled) to pull the hook back.",
+ "hb-snowhook-use-text": "Hold the <a href=\"handbook://item-sledwerks:snowhook\">snow hook</a> and right-click snow or soil within 8 blocks of a sled to stake the team fast. Its line runs straight from the stern to the hook. Right-click the staked ground (or Sneak + right-click near the sled) to pull the hook back.",
  "help-snowhook-stake": "Stake snow hook into snow/soil to hold sled",
  "help-snowhook-pull": "Pull snow hook",
  "snowhook-staked": "Snow hook staked. The team is held fast.",

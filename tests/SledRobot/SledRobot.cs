@@ -242,7 +242,7 @@ namespace SledRobot
             foreach (var (z, half) in new[] { (0, "left"), (1, "right") })
             {
                 b.SetBlock(0, 0, z, $"sledwerks:sledhandlebar-low{half}-east");
-                foreach (var (x, part) in new[] { (1, "bed"), (2, "bow") }) b.SetBlock(x, 0, z, $"sledwerks:sledbed-{shoe}-{part}{half}-east", Load(iron, (ingots + bed++) / 4));
+                foreach (var (x, part) in new[] { (1, "bed"), (2, "bow") }) b.SetBlock(x, 0, z, $"sledwerks:sledbed-{shoe}-{part}{half}-east", Load(iron, (ingots + bed++) / 4, Id($"sledwerks:sledbed-{shoe}-{part}{half}-east")));
             }
             for (int x = 0; mixedNormalBottom && x < 3; x++) b.SetBlock(x, 0, 2, "game:planks-oak-we");
             var mid = b.LocalCenterOfMass; b.SetPose(pos.AddCopy(mid.X - 1.5, mid.Y - 1, mid.Z - 1), new AtlasQuatD(0, 0, 0, 1));
@@ -254,10 +254,10 @@ namespace SledRobot
         }
 
         /// <summary>What a bed with so many of a thing in it writes down.</summary>
-        byte[] Load(ItemStack of, int much)
+        byte[] Load(ItemStack of, int much, int bedId)
         {
             var inv = new InventoryGeneric(8, "sled-load", null, sapi); for (int i = 0; i < 8 && much > 0; i++, much -= of.Collectible.MaxStackSize) { inv[i].Itemstack = of.Clone(); inv[i].Itemstack.StackSize = Math.Min(of.Collectible.MaxStackSize, much); }
-            var all = new TreeAttribute(); var bed = new TreeAttribute(); inv.ToTreeAttributes(all); bed["inventory"] = all; return bed.ToBytes();
+            var all = new TreeAttribute(); var bed = new TreeAttribute(); inv.ToTreeAttributes(all); bed["inventory"] = all; bed.SetInt("forBlockId", bedId); return bed.ToBytes();
         }
 
         /// <summary>The high sled of 0.1.0-rc.2. Worlds of that version still have it.</summary>
@@ -519,7 +519,7 @@ namespace SledRobot
             const string Bed = "sledwerks:sledbed-iron-bed-north", Stern = "sledwerks:sledhandlebar-low-north", Back = "sledwerks:sledbag-back-lying-north", Side = "sledwerks:sledbag-side-lying-north", Plank = "game:planks-oak-we";
 
             // the second row is put down by somebody who stands beside the sled and looks across it
-            Face(BlockFacing.EAST); for (int x = 3; x >= 1; x--) Put(x, 0, 0, Bed); Put(0, 0, 0, Stern); string narrow = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 0))); Face(BlockFacing.NORTH); for (int x = 3; x >= 1; x--) Put(x, 0, 1, Bed); Put(0, 0, 1, Stern);
+            Face(BlockFacing.EAST); for (int x = 3; x >= 1; x--) Put(x, 0, 0, Bed); Put(0, 0, 0, Stern); string narrow = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 0))); Face(BlockFacing.NORTH); for (int x = 3; x >= 1; x--) Put(x, 0, 1, Bed); Put(0, 0, 1, Stern); yield return .2;          // the game tells the neighbours with the next tick
             string left = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 0))), right = string.Join(" ", Enumerable.Range(0, 4).Select(x => Is(x, 0, 1)));
             Check("two rows of beds become one wide sled that points one way", narrow == "sledhandlebar-low-east sledbed-iron-bed-east sledbed-iron-bed-east sledbed-iron-bow-east" && left == "sledhandlebar-lowleft-east sledbed-iron-bedleft-east sledbed-iron-bedleft-east sledbed-iron-bowleft-east" && right == left.Replace("left", "right"), $"one row: {narrow}; then left: {left}; right: {right}");
             string third = Put(2, 0, 2, Bed), sternToo = Put(0, 0, 2, Stern); Face(BlockFacing.EAST); for (int x = 0; x < 5; x++) Put(20 + x, 0, 0, Bed); string sixth = Put(25, 0, 0, Bed);
@@ -948,6 +948,16 @@ namespace SledRobot
                 Check("a snow hook does not hold in rock or air, holds a pulling pair in snow, and comes out again", rockNo && airNo && staked && slid < 1.2 && pulled, $"rock refused {rockNo}, air refused {airNo}, staked {staked}, slid {slid:0.00} blocks in 2.2 s, out again {pulled}");
                 Check("a hare draws a team of generation 2 off its course, one of generation 10 not", bent > 0.12 && straight < 0.04, $"{bent:0.00} rad against {straight:0.00}");
                 Despawn(hares.Select(h => (Entity)h.Hare)); Off(young, old, held); yield return 0.2;
+            }
+
+            // a hook right at the stern, one under the beds, and one before the bow that the sled is pulled across: the line holds and never throws the sled about
+            {
+                var set = new[] { (Where: "at the stern", X: 12, Lane: 1), (Where: "under the beds", X: 14, Lane: 3), (Where: "before the bow", X: 16, Lane: 5) }.Select(h => { var t = Team("hook-" + h.X, x0 + 14, ty, Lane(h.Lane), 5); return (h.Where, t.Sled, t.Wolves, t.Team, Line: sleds.StakeSnowHook(null, null, new BlockPos(x0 + h.X, ty, (int)Math.Floor(Lane(h.Lane)), 0), explicitBody: t.Sled), From: t.Sled.Position.Clone()); }).ToArray();
+                var fastest = new double[set.Length]; var hardest = new double[set.Length]; yield return 0.3; foreach (var h in set) sleds.CommandTeam(h.Sled.Id, pace: 1, headingRad: 0.0, braked: false);
+                for (int i = 0; i < 100; i++) { yield return 0.05; for (int k = 0; k < set.Length; k++) { fastest[k] = Math.Max(fastest[k], set[k].Sled.LinearVelocity.Length()); hardest[k] = Math.Max(hardest[k], set[k].Line?.Tension ?? 1e9); } }
+                bool Holds(int k) => set[k].Line != null && atlas.GetRope(set[k].Line.Id) != null && set[k].Team.SnowHooked && fastest[k] < 4 && hardest[k] < SledTeamSystem.SnowHookSpec.Breaks && set[k].Sled.Position.DistanceTo(set[k].From) < 2 * set[k].Line.Length + 0.3;
+                Check("a snow hook at the stern, under the beds or before the bow holds, and its line neither tears nor throws the sled", Enumerable.Range(0, set.Length).All(Holds), string.Join("; ", set.Select((h, k) => $"{h.Where}: holds {Holds(k)}, line {h.Line?.Length:0.0}, moved {h.Sled.Position.DistanceTo(h.From):0.0}, at most {fastest[k]:0.0} blocks/s and {hardest[k]:0} N")));
+                foreach (var h in set) Off((h.Sled, h.Wolves, h.Team)); yield return 0.2;
             }
 
             // six pairs at once: two that turn, a hungry one and a fed one, one before a gap, one that runs as fast as it can
