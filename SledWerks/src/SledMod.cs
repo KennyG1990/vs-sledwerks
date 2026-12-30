@@ -188,7 +188,7 @@ namespace SledWerks
             }
             yield return new GridPart { Mesh = frame.Clone().Translate(x, y, z) };
             var axle = new Vec3d(x + .5, y + WheelRadius, z + .5); var ahead = new Vec3d(Side.Normali.X, 0, Side.Normali.Z); var left = new float[] { Side.GetCCW().Normali.X, 0, Side.GetCCW().Normali.Z };
-            Vec3d was = null; double turned = 0;
+            Vec3d was = null; double turned = 0; var below = new BlockPos(0);
             yield return new GridPart
             {
                 Mesh = wheels.Clone().Translate(x, y, z),
@@ -196,7 +196,7 @@ namespace SledWerks
                 {
                     if (was != null && body.IsSleeping) return;          // it stands, and its wheels are as they were
                     var now = body.LocalToWorld(axle);
-                    if (was != null) turned = (turned + Rolled(was, now, body.DirectionToWorld(ahead))) % (Math.PI * 2);
+                    if (was != null && Bears(capi.World.BlockAccessor, below, now)) turned = (turned + Rolled(was, now, body.DirectionToWorld(ahead))) % (Math.PI * 2);
                     was = now; Turn(part.Matrix, axle, left, turned);
                 }
             };
@@ -209,6 +209,8 @@ namespace SledWerks
             Mat4f.Identity(m); Mat4f.Translate(m, m, (float)axle.X, (float)axle.Y, (float)axle.Z);
             Mat4f.Rotate(m, m, (float)turned, left); Mat4f.Translate(m, m, (float)-axle.X, (float)-axle.Y, (float)-axle.Z);
         }
+        /// <summary>Whether the world's own ground is right under this axle. On the deck of a ship or on a crane a wheel is carried, however far that is, and does not turn.</summary>
+        internal static bool Bears(IBlockAccessor ba, BlockPos below, Vec3d axle) => ba.GetBlock(below.Set((int)Math.Floor(axle.X), (int)Math.Floor(axle.Y - WheelRadius - .3), (int)Math.Floor(axle.Z)), BlockLayersAccess.MostSolid) is { Id: not 0 } under && !under.IsLiquid();
         /// <summary>How far a wheel turns between two pictures, in radians: as far as its axle has come the way it points. Sideways it slides, and a jump is no rolling.</summary>
         internal static double Rolled(Vec3d was, Vec3d now, Vec3d ahead) => now.SquareDistanceTo(was) > 4 ? 0 : ((now.X - was.X) * ahead.X + (now.Y - was.Y) * ahead.Y + (now.Z - was.Z) * ahead.Z) / WheelRadius;
 
