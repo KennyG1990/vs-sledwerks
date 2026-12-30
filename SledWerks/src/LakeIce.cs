@@ -31,7 +31,7 @@ namespace SledWerks
         /// <summary>A whole block of snow has lain for this many days, one layer of it for an eighth of them. The frost of the days before went into bare ice.</summary>
         public const double SnowDays = 24;
         const double PersonKg = 80;
-        const int KeepMs = 300000, FailsAfterMs = 1500, SleepersMs = 3000, MostSamples = 432;
+        const int KeepMs = 300000, FailsAfterMs = 1500, SleepersMs = 3000, RestMs = 60000, MostSamples = 432;
 
         readonly ICoreServerAPI sapi;
         readonly IAtlasPhysicsApi atlas;
@@ -42,7 +42,7 @@ namespace SledWerks
         readonly Dictionary<(int, int, int), (double Cm, long Until)> known = new();
         readonly Dictionary<(int, int, int), Winter> winters = new();
         readonly Dictionary<Guid, State> sleds = new();
-        sealed class State { public long NextCrack, FailsAt, Last; }
+        sealed class State { public long Crack = -RestMs * 2, Seen = -RestMs * 2, FailsAt, Last, Holds; public double Most, Pause = 1; }
         /// <summary>The ice of a wide piece of lake as the frost alone made it. Cm[n] is its thickness before the last n days, Celsius the days themselves, the last one at the end.</summary>
         sealed class Winter { public double[] Cm, Celsius; public double Scale; public long Until; }
         readonly BlockPos at = new(0);
@@ -94,8 +94,9 @@ namespace SledWerks
                 at.Set((p.X & ~15) + 4 + (i & 1) * 8, p.Y, (p.Z & ~15) + 4 + (i >> 1) * 8); if (!IsIce(at)) continue;
                 at.Y++; n++; sum += Deep(sapi.World.BlockAccessor.GetBlock(at, BlockLayersAccess.Solid));
             }
-            if (n == 0) { at.Set(p.X, p.Y + 1, p.Z); return Deep(sapi.World.BlockAccessor.GetBlock(at, BlockLayersAccess.Solid)); }
-            return sum / n;
+            // a narrow river may miss all four: then all of its ice is looked at
+            for (int i = 0; n < 1 && i < 256; i++) { at.Set((p.X & ~15) + (i & 15), p.Y, (p.Z & ~15) + (i >> 4)); if (!IsIce(at)) continue; at.Y++; n++; sum += Deep(sapi.World.BlockAccessor.GetBlock(at, BlockLayersAccess.Solid)); }
+            return n == 0 ? 0 : sum / n;
         }
         static double Deep(Block b) => b.BlockMaterial != EnumBlockMaterial.Snow ? 0 : int.TryParse(b.Variant?["height"], out int layers) ? layers / 8.0 : 1;
 
@@ -157,7 +158,7 @@ namespace SledWerks
                 Vec3d o = b.LocalToWorld(new Vec3d(x0, 0, z0)), l1 = b.LocalToWorld(new Vec3d(x1, 0, z0)), w1 = b.LocalToWorld(new Vec3d(x0, 0, z1));
                 foreach (double u in stations) foreach (double v in stations) part += Counts(o.X + (l1.X - o.X) * u + (w1.X - o.X) * v, o.Z + (l1.Z - o.Z) * u + (w1.Z - o.Z) * v);
                 kg += b.Mass * part / (stations.Length * stations.Length);
-                if (team.Wolves != null) foreach (var l in team.Wolves.Traces) if (sapi.World.GetEntityById(l.EntityId) is { } a && Below(a.Pos.X, a.Pos.Y, a.Pos.Z) != null) kg += l.Spec.MassKg * Counts(a.Pos.X, a.Pos.Z);
+                if (team.Wolves != null) foreach (var l in team.Wolves.Traces) if (sapi.World.GetEntityById(l.EntityId) is { } a && Counts(a.Pos.X, a.Pos.Z) is var near && near > 0 && Below(a.Pos.X, a.Pos.Y, a.Pos.Z) != null) kg += l.Spec.MassKg * near;
             }
             foreach (var p in sapi.World.AllOnlinePlayers)
             {
@@ -217,20 +218,22 @@ namespace SledWerks
             {
                 if (b.IsSleeping && !sleepers) continue;
                 double share = Under(b) is { } p && !Plenty(b, p) ? Share(b) : 0; sleds.TryGetValue(b.Id, out var s);
-                if (share < Heard) { if (s != null) { s.FailsAt = 0; if (now >= s.NextCrack) sleds.Remove(b.Id); } continue; }
+                if (share < Heard) { if (s != null) { s.FailsAt = 0; if (now - s.Crack > RestMs) sleds.Remove(b.Id); } continue; }
                 if (s == null) sleds[b.Id] = s = new State();
                 if (now - s.Last > SleepersMs * 2) s.FailsAt = 0;          // what was counted before it was forgotten does not count
                 s.Last = now;
-                if (share < 1) s.FailsAt = 0; else if (s.FailsAt == 0) { s.FailsAt = now + FailsAfterMs; s.NextCrack = 0; }          // never without a warning
-                if (now >= s.NextCrack)
+                // Ice works while something moves over it. Under a sled that stands it only does when the load grows, and now and then.
+                bool stands = b.IsSleeping || b.LinearVelocity.LengthSq() < 0.01, more = share > s.Most + 0.05, warn = false; if (!stands) s.Most = share;
+                if (share < 1) s.FailsAt = 0; else if (s.FailsAt == 0 && (now >= s.Holds || more)) { s.FailsAt = now + FailsAfterMs; warn = now - s.Seen > FailsAfterMs; }          // never without a warning
+                if (warn || stands && more || now - s.Crack > s.Pause * (stands ? RestMs : share < Seen ? 2600 : 900))
                 {
                     var here = b.LocalToWorld(b.LocalCenterOfMass);
                     sapi.World.PlaySoundAt(share < Seen ? crack : deep, here.X, here.Y, here.Z, null, 0.6f + (float)sapi.World.Rand.NextDouble() * 0.3f, 48, share < Seen ? 0.7f : 1f);
-                    if (share >= Seen) Cracks(here, Under(b).Y + 1.01);
+                    if (share >= Seen) { var on = Under(b); Cracks(here, on.Y + 1.01 + Deep(sapi.World.BlockAccessor.GetBlock(on.UpCopy(), BlockLayersAccess.Solid))); s.Seen = now; }          // on top of the snow, or nobody would see them
                     Told?.Invoke(b.Id, share < Seen ? "heard" : "seen");
-                    s.NextCrack = now + (long)((share < Seen ? 2600 : 900) * (0.7 + 0.6 * sapi.World.Rand.NextDouble()));
+                    s.Crack = now; s.Pause = 0.7 + 0.6 * sapi.World.Rand.NextDouble(); s.Most = Math.Max(s.Most, share);
                 }
-                if (s.FailsAt > 0 && now >= s.FailsAt) { Break(b); s.FailsAt = 0; }
+                if (s.FailsAt > 0 && now >= s.FailsAt) { if (!Break(b)) s.Holds = now + RestMs; s.FailsAt = 0; }
             }
             if (sleds.Count > 0 && now - swept > 10000) { swept = now; foreach (var id in sleds.Keys.Where(id => atlas.GetBody(id) == null).ToList()) sleds.Remove(id); }
         }
@@ -258,10 +261,10 @@ namespace SledWerks
             }
         }
 
-        /// <summary>The ice under a sled gives way, and a block around it.</summary>
-        void Break(ISubGridBody b)
+        /// <summary>The ice under a sled gives way, and a block around it. False where it may not.</summary>
+        bool Break(ISubGridBody b)
         {
-            if (Under(b) is not { } p || water == 0) return;
+            if (Under(b) is not { } p || water == 0) return false;
             var cells = b.GetBlockPositions(); double x0 = cells.Min(c => c.X) - 0.5, x1 = cells.Max(c => c.X) + 1.5, z0 = cells.Min(c => c.Z) - 0.5, z1 = cells.Max(c => c.Z) + 1.5;
             var hole = new HashSet<(int, int)>();
             for (double x = x0; x <= x1; x += 0.5) for (double z = z0; z <= z1; z += 0.5) { var w = b.LocalToWorld(new Vec3d(x, 0, z)); hole.Add(((int)Math.Floor(w.X), (int)Math.Floor(w.Z))); }
@@ -274,9 +277,9 @@ namespace SledWerks
                 ba.SetBlock(water, q, BlockLayersAccess.Fluid); var over = q.UpCopy(); if (ba.GetBlock(over, BlockLayersAccess.Solid).BlockMaterial == EnumBlockMaterial.Snow) ba.SetBlock(0, over); ba.TriggerNeighbourBlockUpdate(q);
                 sapi.World.SpawnParticles(6, ColorUtil.ToRgba(220, 235, 245, 255), new Vec3d(x, p.Y + 0.9, z), new Vec3d(x + 1, p.Y + 1.1, z + 1), new Vec3f(-1.5f, 1.5f, -1.5f), new Vec3f(1.5f, 4f, 1.5f), 1.4f, 1f, 0.35f, EnumParticleModel.Cube);
             }
-            if (gone == 0) return; var c = b.LocalToWorld(b.LocalCenterOfMass);
+            if (gone == 0) return false; var c = b.LocalToWorld(b.LocalCenterOfMass);
             sapi.World.PlaySoundAt(deep, c.X, c.Y, c.Z, null, 0.6f, 64, 1f); sapi.World.PlaySoundAt(splash, c.X, c.Y, c.Z, null, true, 64, 1f);
-            b.Wake(); Told?.Invoke(b.Id, "broke");
+            b.Wake(); Told?.Invoke(b.Id, "broke"); return true;
         }
 
         /// <summary>Whoever chops a hole into the ice sees how thick it is.</summary>
