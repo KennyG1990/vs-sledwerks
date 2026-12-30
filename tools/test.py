@@ -248,13 +248,13 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "teamrun", "restart", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "teamrun", "restart", "standalone", "interop", "all"])
     p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
     args = p.parse_args()
     modes = ["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
     parts = []
     for m in modes:
-        parts += ["habits", "stops", "stumbles", "teamrun"] if m == "team" else [m]
+        parts += ["habits", "stops", "stumbles", "behind", "teamrun"] if m == "team" else [m]
     plain = [m for m in parts if m not in ("restart", "standalone", "interop")]
     modes = [m for m in parts if m not in plain]
 

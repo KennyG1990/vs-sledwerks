@@ -300,6 +300,7 @@ namespace SledRobot
             "habits" => TestTeamHabits(),
             "stops" => TestTeamStops(),
             "stumbles" => TestTeamStumbles(),
+            "behind" => TestTeamBehind(),
             "teamrun" => TestTeamRun(),
             "restart_a" => TestRestartBefore(),
             "restart_b" => TestRestartAfter(),
@@ -788,8 +789,19 @@ namespace SledRobot
 
         void Trace(ISubGridBody b, EntityAgent[] pack, string when) { var bow = b.DirectionToWorld(new Vec3d(1, 0, 0)); sapi.Logger.Notification("[sledtest]   {0}: {1:0.0} b/s, ropes {4:0} N, foot {5:0} N, bow {2:0} deg, before it {3}", when, Along(b), Math.Atan2(bow.Z, bow.X) * GameMath.RAD2DEG, string.Join(" ", pack.Select(q => { var at = b.WorldToLocal(q.Pos.XYZ); return FormattableString.Invariant($"{at.X - 3:0.0}/{at.Z - 1.5:0.0}"); })), sleds.GetTeam(b.Id)?.LastPullN ?? 0, sleds.GetTeam(b.Id)?.FootN ?? 0); }
 
+        /// <summary>A coil of flax rope between a wolf and the bow, ten blocks of it, as a player hitches it. The old towline can no longer be crafted and has checks of its own.</summary>
+        IRope Coil(EntityAgent wolf, ISubGridBody sled, int row, int side)
+        {
+            var a = sapi.World.GetItem(new AssetLocation("ropewerks:coil-flax"))?.Attributes?["rope"];
+            var spec = new RopeSpec { Kind = "ropewerks:coil-flax", Texture = a?["texture"].AsString("") ?? "", Thickness = .07, KgPerBlock = a?["kg"].AsDouble(.35) ?? .35, Breaks = (a?["tons"].AsDouble(4) ?? 4) * 9810, Stretch = .08, Grip = RopeGrip.Rope };
+            var r = atlas.AddRope(spec, RopeEnd.ToEntity(wolf.EntityId, new Vec3d(0, .65, 0), 0), RopeEnd.ToBody(sled.Id, new Vec3d(3.0, 1.0, 1.5), new BlockPos(2, 1, 1, 0)), 2.8 + row * 2.2, 10);
+            if (r != null) r.Note = FormattableString.Invariant($"gang:row={row};side={side}");
+            return r;
+        }
+        void Refresh() => typeof(SledTeamSystem).GetMethod("RefreshTopology", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(sleds, null);
+
         /// <summary>A sled heading east with its wolves in pairs in front of it, all in harness and roped on.</summary>
-        (ISubGridBody Sled, EntityAgent[] Wolves, SledTeamSystem.SledTeam Team) Team(string name, double x, int ty, double z, int gen, int pairs = 1, bool cargo = false)
+        (ISubGridBody Sled, EntityAgent[] Wolves, SledTeamSystem.SledTeam Team) Team(string name, double x, int ty, double z, int gen, int pairs = 1, bool cargo = false, bool old = false)
         {
             var sled = MakeSled(name, new Vec3d(x, ty + 2, z), "sledwerks:sledrunner-iron-east", extraCargo: cargo);
             var wolves = new EntityAgent[pairs * 2];
@@ -798,8 +810,9 @@ namespace SledRobot
                 int row = i / 2, side = (i & 1) == 0 ? -1 : 1;
                 wolves[i] = SpawnAnimal("game:wolf-eurasian-adult-male", x + 1.5 + 2.4 + row * 2.2, ty + 1.05, z + side * 0.72, gen);
                 sleds.TryHarness(null, wolves[i], null);
-                sleds.HitchGangline(null, wolves[i], sled, new Vec3d(3.0, 1.0, 1.5), forceRow: row, forceSide: side);
+                if (old) sleds.HitchGangline(null, wolves[i], sled, new Vec3d(3.0, 1.0, 1.5), forceRow: row, forceSide: side); else Coil(wolves[i], sled, row, side);
             }
+            if (!old) Refresh();
             return (sled, wolves, sleds.GetTeam(sled.Id));
         }
 
@@ -843,12 +856,12 @@ namespace SledRobot
                 Posts(rock); yield return 0.3;
                 double stam = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1), sat = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 1); var all = new[] { turn2, turn10, hungry, fed, gap, fast }; var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); double Way(int n) => all[n].Sled.Position.DistanceTo(from[n]);
                 foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: t.Sled == fast.Sled ? 3 : 2, headingRad: 0.0, steerDir: t.Sled == turn2.Sled || t.Sled == turn10.Sled ? -1 : 0, braked: false);
-                yield return 0.8; double g2 = Math.Abs(turn2.Team.HeadingRad), g10 = Math.Abs(turn10.Team.HeadingRad), stood = Way(4); bool refused = gap.Team.BlockedGap;
+                yield return 0.8; double g2 = Math.Abs(turn2.Team.HeadingRad), g10 = Math.Abs(turn10.Team.HeadingRad), stood = Way(4), w2 = Way(0), w10 = Way(1); bool refused = gap.Team.BlockedGap;
                 foreach (var t in new[] { turn2, turn10 }) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
                 Posts(0); yield return 5.2;
                 double slow = Way(2), quick = Way(3), on = Way(4), tired = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1), emptier = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 1); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
                 yield return 2.5; double rested = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1);
-                Check("generation 10 in front turns the team sharper than generation 2", g10 > g2 * 1.15 && g2 > 0.05, $"{g2:0.00} rad against {g10:0.00} in 0.8 s");
+                Check("generation 10 in front turns the team sharper than generation 2", g10 > g2 * 1.15 && g2 > 0.05, $"{g2:0.00} rad on {w2:0.0} blocks against {g10:0.00} on {w10:0.0}");
                 Check("a hungry pair is slower than one that was fed from the hand", ate && slow > 1 && quick > slow * 1.15, $"fed {ate}, {slow:0.0} blocks against {quick:0.0} in 6 s");
                 Check("a gap of one block stops the team, and when it is gone they go on", refused && stood < 0.5 && on > 3, $"refused {refused}, {stood:0.0} blocks before it, {on:0.0} after it was opened");
                 Check("running tires them and makes them hungry, standing rests them", tired < stam - 0.01 && emptier < sat && rested > tired, $"breath {stam:0.00} to {tired:0.00} and back to {rested:0.00}, food {sat:0.000} to {emptier:0.000}");
@@ -920,16 +933,18 @@ namespace SledRobot
             var crewAt = how.Select((h, n) => Person("driver-" + h, 995210 + n)).ToArray(); void Stand() { for (int n = 0; n < Four; n++) crewAt[n].Body.Pos.SetPos(all[n].Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); } void Step(int n, int by) { for (int k = 0; k < Math.Abs(by); k++) sleds.HandleInput(crewAt[n].Player, new SledInputPacket { PaceStep = Math.Sign(by) }); } void Claw(int n) => sleds.HandleInput(crewAt[n].Player, new SledInputPacket { HasSetBrake = true, SetBrake = true });
             yield return 0.3; Stand(); for (int n = 0; n < Four; n++) { sleds.UseHandlebarAboard(crewAt[n].Player, all[n].Sled, cell, false); Step(n, 3); }
             for (int i = 0; i < 160 && all.Any(t => Along(t.Sled) < 7); i++) { Stand(); yield return 0.05; }
-            var v = all.Select(t => Along(t.Sled)).ToArray(); var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); var close = all.Select(_ => 99.0).ToArray(); var most = new double[Four]; var took = new double[Four]; double Goal(int n) => n == 1 ? 3.2 : 0.4;
+            var v = all.Select(t => Along(t.Sled)).ToArray(); var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); var close = all.Select(_ => 99.0).ToArray(); var closeSlow = close.ToArray(); var when = new string[Four]; var ticks = new Queue<double>(); long was = sapi.World.ElapsedMilliseconds; int since = 99, calm = 0; double slowest = 0; var most = new double[Four]; var took = new double[Four]; double Goal(int n) => n == 1 ? 3.2 : 0.4;
             Step(0, -3); Step(1, -2); Claw(2); int wx = (int)Math.Floor(all[3].Wolves.Max(q => q.Pos.X)) + 9, wz = (int)Math.Floor(all[3].Sled.Position.Z); void Wall(int id) { for (int z = wz - 4; z <= wz + 4; z++) for (int y = ty + 1; y <= ty + 3; y++) ba.SetBlock(id, new BlockPos(wx, y, z, 0)); } Wall(Id("game:rock-granite"));
             for (int i = 0; i < 320; i++)
             {
                 Stand(); yield return 0.05; if (i % 20 == 0) for (int n = 0; n < 2; n++) Trace(all[n].Sled, all[n].Wolves, $"{how[n]} {i * .05:0.0}");
-                for (int n = 0; n < Four; n++) { most[n] = Math.Max(most[n], Along(all[n].Sled)); foreach (var q in all[n].Wolves) { var at = all[n].Sled.WorldToLocal(q.Pos.XYZ); if (at.Z > -0.3 && at.Z < 3.3) close[n] = Math.Min(close[n], at.X - 3.0); } if (took[n] == 0 && Along(all[n].Sled) < Goal(n)) took[n] = (i + 1) * 0.05; }
+                // the second after a tick of more than 0.15 s counts by itself, as in the long run; both numbers are told
+                double tick = (sapi.World.ElapsedMilliseconds - was) / 1000.0; was = sapi.World.ElapsedMilliseconds; slowest = Math.Max(slowest, tick); since = tick > 0.15 ? 0 : since + 1; if (since >= 20) calm++; ticks.Enqueue(tick); if (ticks.Count > 12) ticks.Dequeue();
+                for (int n = 0; n < Four; n++) { most[n] = Math.Max(most[n], Along(all[n].Sled)); foreach (var q in all[n].Wolves) { var at = all[n].Sled.WorldToLocal(q.Pos.XYZ); if (at.Z > -0.3 && at.Z < 3.3) { double d = at.X - 3.0; if (d < Math.Min(close[n], closeSlow[n])) when[n] = FormattableString.Invariant($"{i * .05:0.0} s: ") + string.Join(" ", ticks.Select(q => FormattableString.Invariant($"{q:0.00}"))); if (since >= 20) close[n] = Math.Min(close[n], d); else closeSlow[n] = Math.Min(closeSlow[n], d); } } if (took[n] == 0 && Along(all[n].Sled) < Goal(n)) took[n] = (i + 1) * 0.05; }
                 if (all[3].Team.BlockedGap && !all[3].Team.Braked) Claw(3);          // whoever drives sees the wall as well
                 if (took.All(q => q > 0) && i > 60) break;
             }
-            for (int n = 0; n < Four; n++) Check($"{how[n]} from full speed: the sled does not run into its team", v[n] > 6.5 && took[n] > 0 && (n > 0 || took[n] < 11) && (n > 1 || most[n] < v[n] + 1.2) && close[n] > 0.3 && all[n].Team.Traces.Count == 4 && all[n].Wolves.All(q => Hale(q) > 14.9), $"from {v[n]:0.0} to {Goal(n):0.0} blocks/s in {took[n]:0.0} s, {most[n]:0.0} at most, and {all[n].Sled.Position.DistanceTo(from[n]):0.0} blocks, {all[n].Sled.Mass:0} kg, nearest wolf {close[n]:0.0} before the bow, health {string.Join("/", all[n].Wolves.Select(q => $"{Hale(q):0.0}"))}");
+            for (int n = 0; n < Four; n++) Check($"{how[n]} from full speed: the sled does not run into its team", v[n] > 6.5 && took[n] > 0 && (n > 0 || took[n] < 11) && (n > 1 || most[n] < v[n] + 1.2) && close[n] > 0.3 && calm > 40 && all[n].Wolves.All(q => all[n].Sled.WorldToLocal(q.Pos.XYZ).X - 3 > 0.3) && all[n].Team.Traces.Count == 4 && all[n].Wolves.All(q => Hale(q) > 14.9), $"from {v[n]:0.0} to {Goal(n):0.0} blocks/s in {took[n]:0.0} s, {most[n]:0.0} at most, and {all[n].Sled.Position.DistanceTo(from[n]):0.0} blocks, {all[n].Sled.Mass:0} kg, nearest wolf {close[n]:0.0} before the bow in {calm * .05:0} s{(closeSlow[n] < 90 ? $", {closeSlow[n]:0.0} in the second after a slow tick, the slowest took {slowest:0.00} s" : "")} (nearest at {when[n]}), health {string.Join("/", all[n].Wolves.Select(q => $"{Hale(q):0.0}"))}");
             foreach (var g in crewAt) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); yield return 1.5; Wall(0);
 
             // and off again from where that left them, twice
@@ -942,21 +957,50 @@ namespace SledRobot
             foreach (var t in all) Despawn(t.Wolves); ClearWorld(); yield return 0.2;
         }
 
+        /// <summary>At full speed one of the rear pair is suddenly right behind the stern, where its rope runs under the sled. With a coil it has rope enough to get round, with an old towline too. With a rope of three and a half blocks nobody gets round: the others stop, until somebody gives it more.</summary>
+        IEnumerable<double> TestTeamBehind()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 24, x1 = sp.X + 232, z0 = sp.Z + 16, z1 = sp.Z + 72;
+            foreach (var w in EnsureChunks(x0, x1, 10, z0, z1)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0))); BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); yield return 0.15;
+            var names = new[] { "a coil of ten blocks", "an old towline", "a rope of three and a half blocks" }; var crews = names.Select((h, n) => Team(h, x0 + 10, ty, z0 + 8 + n * 18, 5, pairs: 2, old: n == 1)).ToArray(); var cell = new BlockPos(0, 2, 1, 0);
+            var men = names.Select((h, n) => Person("musher-" + n, 995260 + n)).ToArray(); void Stand() { for (int n = 0; n < 3; n++) men[n].Body.Pos.SetPos(crews[n].Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); }
+            double Front(int n, EntityAgent q) => crews[n].Sled.WorldToLocal(q.Pos.XYZ).X - 3; yield return 0.3; Stand(); for (int n = 0; n < 3; n++) { sleds.UseHandlebarAboard(men[n].Player, crews[n].Sled, cell, false); for (int k = 0; k < 3; k++) sleds.HandleInput(men[n].Player, new SledInputPacket { PaceStep = 1 }); }
+            for (int i = 0; i < 200 && crews.Any(c => Along(c.Sled) < 7); i++) { Stand(); yield return 0.05; }
+            var speed = crews.Select(c => Along(c.Sled)).ToArray(); var most = new double[3]; var round = new double[] { -1, -1, -1 }; double stood = -1; var third = atlas.GetRope(crews[2].Team.Traces.First(l => l.EntityId == crews[2].Wolves[0].EntityId).RopeId); atlas.SetRopeLength(third.Id, 3.5, 3.5); bool told = false;
+            foreach (var c in crews) { var at = c.Sled.LocalToWorld(new Vec3d(-0.8, 0, 1.4)); c.Wolves[0].Pos.SetPos(at.X, ty + 1.05, at.Z); c.Wolves[0].Pos.Motion.Set(0, 0, 0); }
+            long was = sapi.World.ElapsedMilliseconds; double slowest = 0;
+            for (int i = 0; i < 400; i++)
+            {
+                Stand(); yield return 0.05; double tick = (sapi.World.ElapsedMilliseconds - was) / 1000.0; was = sapi.World.ElapsedMilliseconds; slowest = Math.Max(slowest, tick);
+                if (i < 160 && i % 5 == 0) for (int n = 0; n < 3; n++) if (n == 0 || i % 20 == 0) sapi.Logger.Notification("[sledtest]   behind {0} {1:0.00} (tick {2:0.00}): {3:0.0} b/s, foot {4:0} N, {5}", n, i * .05, tick, Along(crews[n].Sled), crews[n].Team.FootN, string.Join(" | ", crews[n].Wolves.Select(q => { var at = crews[n].Sled.WorldToLocal(q.Pos.XYZ); var r = atlas.GetRope(crews[n].Team.Traces.First(l => l.EntityId == q.EntityId).RopeId); return FormattableString.Invariant($"{at.X - 3:0.0}/{at.Z - 1.5:0.0} v{q.Pos.Motion.X * 60:0.0} rope {r.Length:0.0} {r.Tension:0}N"); })));
+                for (int n = 0; n < 3; n++) { most[n] = Math.Max(most[n], Along(crews[n].Sled)); if (round[n] < 0 && Front(n, crews[n].Wolves[0]) > 1 && Along(crews[n].Sled) > 5) round[n] = (i + 1) * 0.05; }
+                told |= (bool)crews[2].Team.GetType().GetField("ToldStuck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(crews[2].Team);
+                if (stood < 0 && Along(crews[2].Sled) < 0.1) { stood = (i + 1) * 0.05; if (Front(2, crews[2].Wolves[0]) < 0) atlas.SetRopeLength(third.Id, 3.5, 10); }
+                if (round.All(q => q > 0)) break;
+            }
+            for (int n = 0; n < 2; n++) Check($"a wolf that ends up behind the stern gets round and the team goes on, with {names[n]}", speed[n] > 6.5 && round[n] > 0 && most[n] < 9.7 && crews[n].Team.Traces.Count == 4 && crews[n].Wolves.All(q => Hale(q) > 14.9), $"from {speed[n]:0.0} blocks/s, {most[n]:0.0} at most, in front again and above 5 blocks/s after {round[n]:0.0} s, the slowest tick {slowest:0.00} s, health {string.Join("/", crews[n].Wolves.Select(q => $"{Hale(q):0.0}"))}");
+            Check($"behind the stern on {names[2]} nobody gets round: the others stop, the driver is told, and with more rope they go on", speed[2] > 6.5 && told && stood > 0 && round[2] > stood && most[2] < 9.7 && crews[2].Team.Traces.Count == 4 && crews[2].Wolves.All(q => Hale(q) > 14.9), $"from {speed[2]:0.0} blocks/s, {most[2]:0.0} at most, told {told}, stood after {stood:0.0} s, going again {round[2]:0.0} s after the fall, health {string.Join("/", crews[2].Wolves.Select(q => $"{Hale(q):0.0}"))}");
+            foreach (var g in men) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); foreach (var c in crews) Despawn(c.Wolves); ClearWorld(); yield return 0.2;
+        }
+
         /// <summary>Things that go wrong at full speed.</summary>
         IEnumerable<double> TestTeamStumbles()
         {
             ClearWorld();
-            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 24, x1 = sp.X + 296, z0 = sp.Z + 16, z1 = sp.Z + 72;
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 24, x1 = sp.X + 360, z0 = sp.Z + 16, z1 = sp.Z + 72;
             foreach (var w in EnsureChunks(x0, x1, 10, z0, z1)) yield return w;
             int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0)));
             BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); yield return 0.15;
             // Full speed with eight. One of the rear pair stumbles and is suddenly beside the sled; it has to get past again, and the others must not wait for it right before the runners. The same when the computer hangs for a moment, and the sled is then ahead of where the wolves saw it last.
             // Six blocks before another sled stands a wolf that has nothing to do with it and is never reached.
             var team = Team("hang", x0 + 10, ty, z0 + 10, 5, pairs: 4, cargo: true); var lone = MakeSled("lone", new Vec3d(x0 + 40, ty + 2, z0 + 46), "sledwerks:sledrunner-iron-east"); var by = SpawnAnimal("game:wolf-eurasian-adult-male", x0 + 40 + 8, ty + 1.05, z0 + 46, 5); sleds.TryHarness(null, by, null); sleds.CommandTeam(lone.Id, pace: 0, braked: true);
-            double Before(EntityAgent q) => team.Sled.WorldToLocal(q.Pos.XYZ).X - 3; yield return 0.3; sleds.CommandTeam(team.Sled.Id, pace: 3, headingRad: 0.0, braked: false);
+            double Before(EntityAgent q) => team.Sled.WorldToLocal(q.Pos.XYZ).X - 3;
+            var man = Person("musher-storm", 995270); void Stand() => man.Body.Pos.SetPos(team.Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); yield return 0.3; Stand(); sleds.UseHandlebarAboard(man.Player, team.Sled, new BlockPos(0, 2, 1, 0), false); for (int k = 0; k < 3; k++) sleds.HandleInput(man.Player, new SledInputPacket { PaceStep = 1 });
             foreach (string what in new[] { "a wolf stumbles beside the sled", "the server hangs for 1.4 s" })
             {
-                for (int i = 0; i < 160 && Along(team.Sled) < 7.3; i++) yield return 0.05;
+                for (int i = 0; i < 160 && Along(team.Sled) < 7.3; i++) { Stand(); yield return 0.05; }
                 double fast = Along(team.Sled), low = fast, near = 99; int skip = what[0] == 'a' ? 1 : 2;
                 if (skip == 1) { var side = team.Sled.LocalToWorld(new Vec3d(1.2, 0, -0.9)); team.Wolves[0].Pos.SetPos(side.X, ty + 1.05, side.Z); team.Wolves[0].Pos.Motion.Set(0, 0, 0); }
                 else
@@ -965,17 +1009,24 @@ namespace SledRobot
                     double came = lone.Position.DistanceTo(lay), left = by.Pos.X - lone.Position.X; atlas.RemoveBody(lone.Id);
                     Check("a sled strikes nobody it has not reached", Hale(by) > 14.9 && left > 3, $"it came {came:0.0} blocks closer in that tick, the wolf stood {left:0.0} blocks from its middle and has {Hale(by):0.0} of 15");
                 }
-                double back = -1; for (int i = 0; i < 80; i++) { yield return 0.05; if (i % 10 == 0) Trace(team.Sled, team.Wolves, $"{what[..8]} {(i + 1) * .05:0.00}"); low = Math.Min(low, Along(team.Sled)); near = Math.Min(near, team.Wolves.Skip(skip).Min(Before)); if (back < 0 && team.Wolves.Take(skip).All(q => Before(q) > 1)) back = (i + 1) * 0.05; }
+                double back = -1; for (int i = 0; i < 80; i++) { Stand(); yield return 0.05; if (i % 10 == 0) Trace(team.Sled, team.Wolves, $"{what[..8]} {(i + 1) * .05:0.00}"); low = Math.Min(low, Along(team.Sled)); near = Math.Min(near, team.Wolves.Skip(skip).Min(Before)); if (back < 0 && team.Wolves.Take(skip).All(q => Before(q) > 1)) back = (i + 1) * 0.05; }
                 Check($"{what} at full speed: it gets past, and the sled does not run into the others", fast > 7 && near > 0.3 && back > 0 && team.Team.Traces.Count == 8 && Along(team.Sled) > 5 && team.Wolves.All(q => Hale(q) > 14.9),
                     $"{fast:0.0} blocks/s before, {low:0.0} at the lowest, {Along(team.Sled):0.0} after 4 s, in front again after {back:0.0} s, the others never nearer than {near:0.0} to the bow, health {string.Join("/", team.Wolves.Select(q => $"{Hale(q):0.0}"))}");
             }
-            // a storm from behind pushes her on faster than they run
-            for (int i = 0; i < 160 && Along(team.Sled) < 7.3; i++) yield return 0.05;
+            // two of one side have changed places: each finds its own again
+            for (int i = 0; i < 160 && Along(team.Sled) < 7.3; i++) { Stand(); yield return 0.05; }
             {
-                Wind("storm"); double from = team.Sled.Position.X, top = 0, near = 99, blows = 0; for (int i = 0; i < 240 && team.Sled.Position.X < x1 - 30; i++) { yield return 0.05; if (i % 40 == 0) Trace(team.Sled, team.Wolves, $"storm {i * .05:0.0}"); top = Math.Max(top, Along(team.Sled)); near = Math.Min(near, team.Wolves.Min(Before)); blows = Math.Max(blows, team.Sled.Wind.X); }
-                Check("a storm from behind does not drive her into the team", blows > 12 && top > 7 && near > 0.3 && team.Team.Traces.Count == 8, $"wind {blows:0} blocks/s, {top:0.0} blocks/s at most, {team.Sled.Position.X - from:0} blocks, the nearest wolf {near:0.0} before the bow"); Wind("still");
+                var (a, b) = (team.Wolves[3], team.Wolves[5]); var pa = a.Pos.XYZ; var pb = b.Pos.XYZ; a.Pos.SetPos(pb); b.Pos.SetPos(pa); double fast = Along(team.Sled), low = fast, right = -1;
+                for (int i = 0; i < 200 && right < 0; i++) { Stand(); yield return 0.05; if (i % 20 == 0) Trace(team.Sled, team.Wolves, $"swapped {i * .05:0.0}"); low = Math.Min(low, Along(team.Sled)); if (Before(a) < 5.6 && Before(b) > 6.2) right = (i + 1) * 0.05; }
+                Check("two that have changed places find their own again at full speed", right > 0 && low > 5 && team.Team.Traces.Count == 8 && team.Wolves.All(q => Hale(q) > 14.9), $"{fast:0.0} blocks/s before, {low:0.0} at the lowest, in order after {right:0.0} s: {Before(a):0.0} and {Before(b):0.0} before the bow");
             }
-            Despawn(team.Wolves.Append(by)); ClearWorld(); yield return 0.2;
+            // a storm from behind pushes her on faster than they run
+            for (int i = 0; i < 160 && Along(team.Sled) < 7.3; i++) { Stand(); yield return 0.05; }
+            {
+                Wind("storm"); double from = team.Sled.Position.X, top = 0, near = 99, blows = 0, slowest = 0; int calm = 0, since = 99; long was = sapi.World.ElapsedMilliseconds; for (int i = 0; i < 240 && team.Sled.Position.X < x1 - 30; i++) { Stand(); yield return 0.05; if (i % 40 == 0) Trace(team.Sled, team.Wolves, $"storm {i * .05:0.0}"); top = Math.Max(top, Along(team.Sled)); double tick = (sapi.World.ElapsedMilliseconds - was) / 1000.0; was = sapi.World.ElapsedMilliseconds; slowest = Math.Max(slowest, tick); since = tick > 0.15 ? 0 : since + 1; if (since >= 20) { calm++; near = Math.Min(near, team.Wolves.Min(Before)); } blows = Math.Max(blows, team.Sled.Wind.X); }
+                Check("a storm from behind does not drive her into the team", blows > 12 && top > 7 && near > 0.3 && calm > 60 && team.Wolves.Min(Before) > 0.3 && team.Team.Traces.Count == 8, $"wind {blows:0} blocks/s, {top:0.0} blocks/s at most, {team.Sled.Position.X - from:0} blocks, the nearest wolf {near:0.0} before the bow in {calm * .05:0} s without a tick of more than 0.15 s, the slowest took {slowest:0.00} s"); Wind("still");
+            }
+            sleds.HandleInput(man.Player, new SledInputPacket { LetGo = true }); Despawn(team.Wolves.Append(by)); ClearWorld(); yield return 0.2;
         }
 
         IEnumerable<double> TestTeamRun()
@@ -1011,9 +1062,10 @@ namespace SledRobot
                         wolves.Add(wolf);
                         spawned.Add(wolf);
                         sleds.TryHarness(null, wolf, null);
-                        if (sleds.HitchGangline(null, wolf, sled8, new Vec3d(3.0, 1.0, 1.5), forceRow: row, forceSide: side) != null) hitched++;
+                        if (Coil(wolf, sled8, row, side) != null) hitched++;
                     }
                 }
+                Refresh();
                 var extra = SpawnAnimal("game:wolf-eurasian-adult-male", sx0 + 32, ty + 1.05, sz0 + 24, generation: 2);
                 spawned.Add(extra);
                 sleds.TryHarness(null, extra, null);

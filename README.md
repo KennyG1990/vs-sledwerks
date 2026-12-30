@@ -45,7 +45,7 @@ Wolves bred to generation 2 take the harness too. The first generations still hu
 2. Raise two or more wolves as above, and fit each grown one with a **sled harness**.
 3. Place one to three **sled beds** in a row on the snow and a **sled stern** behind them. Sneak + right-click the stern: the blocks are a sled now.
 4. Take a **coil of rope**. Right-click a wolf in harness, and it comes along with you. Lead it to the sled and right-click the front of the sled. Do this for every wolf. The first pair needs 2.8 blocks of rope, every further pair 2.2 blocks more.
-5. Right-click the handlebar to step on. **W** starts the team and steps it up from walk to trot to run. **S** steps it down. Whenever she is faster than the pace you set, you drag a foot in the snow. **A** and **D** steer. **Shift** puts the claw down: that is for when the foot is not enough. Right-click again to let go.
+5. Right-click the handlebar to step on. **W** starts the team and steps it up from walk to trot to run. **S** steps it down. Whenever she is faster than the pace you set, you drag a foot in the snow. You do the same while one of the team has fallen behind and has to get past, and you lift its rope over the bar when it is caught there. **A** and **D** steer. **Shift** puts the claw down: that is for when the foot is not enough. Right-click again to let go.
 
 ## Load It
 
@@ -80,7 +80,7 @@ python tools/build.py
 python tools/test.py all
 ```
 
-`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `team` is four parts that also run by themselves: `habits`, `stops`, `stumbles` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse.
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `team` is five parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse.
 
 ## Direction & Tracking
 

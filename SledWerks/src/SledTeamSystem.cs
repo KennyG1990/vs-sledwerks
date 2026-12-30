@@ -207,6 +207,8 @@ namespace SledWerks
             public int Generation;
             /// <summary>Where the animal was in the last step of the physics, and for how long it has been standing there.</summary>
             internal double LastX, LastZ, Stood;
+            /// <summary>Its rope is caught on the sled and runs round the bar or the load.</summary>
+            internal bool Caught;
         }
 
         public sealed class SledTeam
@@ -218,6 +220,9 @@ namespace SledWerks
             public bool DriverWasOnline;
             /// <summary>Half of the sled's width, and whether some of its animals still have to get in front of it.</summary>
             public double HalfWidth = 0.5;
+            /// <summary>How much rope it takes to get from behind the stern round to the front, and whether an animal stands there whose rope is shorter than that.</summary>
+            internal double Long = 1, WayRound = 2;
+            internal bool Stuck, ToldStuck;
             public bool LiningOut;
             public BlockPos HandlebarCell;
             public int Pace;
@@ -1360,6 +1365,11 @@ namespace SledWerks
                 // a side bag sticks out by a quarter of a block, not by the whole place it takes up
                 var wide = cells?.Where(c => body.GetBlockCode(c.X, c.Y, c.Z)?.StartsWith("sledwerks:sledbag-side-", StringComparison.Ordinal) != true).ToList();
                 if (wide is { Count: > 0 }) t.HalfWidth = (wide.Max(c => alongX ? c.Z : c.X) - wide.Min(c => alongX ? c.Z : c.X) + 1) * 0.5 + (wide.Count < cells.Count ? 0.25 : 0);
+                if (wide is { Count: > 0 }) t.Long = wide.Max(c => alongX ? c.X : c.Z) - wide.Min(c => alongX ? c.X : c.Z) + 1;
+                t.WayRound = Math.Sqrt((t.Long + 0.7) * (t.Long + 0.7) + (t.HalfWidth + 0.65) * (t.HalfWidth + 0.65)) + 0.2;
+                // Nobody can knot a longer one of the old towlines any more, so those get what they lack here.
+                foreach (var link in t.Traces)
+                    if (atlas.GetRope(link.RopeId) is { } old && old.Spec?.Kind == GanglineKind && old.Full < t.WayRound) atlas.SetRopeLength(old.Id, old.Length, t.WayRound + 0.1);
             }
 
             foreach (var bid in teams.Keys.ToList())
@@ -1497,6 +1507,9 @@ namespace SledWerks
             {
                 var body = atlas.GetBody(t.BodyId);
                 if (body == null) continue;
+                if (t.Stuck && !t.ToldStuck) TellDriver(t.BodyId, "towrope-behind", new object[] { (t.WayRound + 0.05).ToString("0.#") });
+                t.ToldStuck = t.Stuck;
+                foreach (var link in t.Traces) if (link.Caught) LiftOver(link, body, t);
                 if (t.Pace == 0 && t.Traces.Count > 0)
                 {
                     bool anyRecover = false, still = body.LinearVelocity.LengthSq() < 0.09;          // while she slides out the team runs on before her
@@ -1640,6 +1653,7 @@ namespace SledWerks
             double minTurnRadius = 2.0, needWidth = 1.2;
             int liveCount = 0;
             int maxRow = int.MinValue, frontCount = 0;
+            bool stuck = false; double headX = Math.Cos(team.HeadingRad), headZ = Math.Sin(team.HeadingRad);
             double leadX = 0, leadY = 0, leadZ = 0;
             for (int i = team.Traces.Count - 1; i >= 0; i--)
             {
@@ -1654,6 +1668,12 @@ namespace SledWerks
                         r == null ? "its rope is gone" : ent == null ? "it is not loaded" : !ent.Alive ? "it died" : r.A.Tie == RopeTie.Loose || r.B.Tie == RopeTie.Loose ? $"its rope came off or broke, {r.Spec?.Kind} bears {r.EffectiveBreaks:0} N" : "it is out of its harness or tied elsewhere");
                     team.Traces.RemoveAt(i);
                     continue;
+                }
+                // Behind the stern on a rope too short to get round: pulled against the sled it would only be an anchor, so the others stop.
+                if (link.GangRow >= 0 && r.Full < team.WayRound)
+                {
+                    var knot = body.LocalToWorld((link.EntityIsA ? r.B : r.A).At); double ox = ent.Pos.X - knot.X, oz = ent.Pos.Z - knot.Z;
+                    if (ox * headX + oz * headZ < 0.3 - team.Long && Math.Abs(oz * headX - ox * headZ) < team.HalfWidth + 0.4) stuck = true;
                 }
                 if (link.Spec.TurnRadius > minTurnRadius) minTurnRadius = link.Spec.TurnRadius;
                 if (link.Spec.MinGapWidth > needWidth) needWidth = link.Spec.MinGapWidth;
@@ -1670,6 +1690,7 @@ namespace SledWerks
                 }
                 liveCount++;
             }
+            team.Stuck = stuck;
             if (liveCount == 0) { team.LastPullN = 0; team.BlockedGap = false; return; }
             leadX /= Math.Max(1, frontCount); leadY /= Math.Max(1, frontCount); leadZ /= Math.Max(1, frontCount);
             if (liveCount >= 2) needWidth = Math.Max(needWidth, 2.0);
@@ -1699,7 +1720,7 @@ namespace SledWerks
                     team.HeadingRad = cand;
             }
 
-            int effPace = team.Braked ? 0 : team.Pace;
+            int effPace = team.Braked || stuck ? 0 : team.Pace;
             // Met at speed, the gap counts until she stands or is steered clear of it. Or the leaders run through while she slides on, and then pull her into the posts.
             bool narrow = effPace > 0 && (IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth) || team.GapHeld && team.SteerDir == 0 && body.LinearVelocity.LengthSq() > 0.09);
             team.GapHeld = narrow;
@@ -1742,7 +1763,7 @@ namespace SledWerks
             double perpX = -dirZ, perpZ = dirX;
             double vBodyAlong = body.LinearVelocity.X * dirX + body.LinearVelocity.Z * dirZ;
             double totalPullN = 0, minStam = 1.0;
-            DragFoot(team, body, effPace, vBodyAlong, dirX, dirZ, dt);
+            DragFoot(team, body, team.LiningOut ? Math.Min(effPace, 1) : effPace, vBodyAlong, dirX, dirZ, dt);          // while one of them has to get past, whoever drives holds her back
             bool anyRecover = false, lining = false;
 
             for (int idx = 0; idx < team.Traces.Count; idx++)
@@ -1807,6 +1828,14 @@ namespace SledWerks
                 ent.Pos.Yaw = faceYaw;
 
                 double laneOffset = link.GangRow >= 0 ? link.GangSide * 0.72 : (liveCount >= 2 ? (idx - (liveCount - 1) * 0.5) * 1.35 : 0.0);
+                // Behind one that belongs behind it, it swings out and overtakes. Else it would trot after that one for good, and its rope would never be tight.
+                if (link.GangRow > 0 && dxH * dirX + dzH * dirZ < Math.Min(RowLength(link.GangRow), r.Full) - 1.2)
+                    foreach (var o in team.Traces)
+                    {
+                        if (o.GangSide != link.GangSide || o.GangRow >= link.GangRow || sapi.World.GetEntityById(o.EntityId) is not { } mate) continue;
+                        double before = (mate.Pos.X - animX) * dirX + (mate.Pos.Z - animZ) * dirZ;
+                        if (before > -1.0 && before < 2.4) { laneOffset = link.GangSide * 1.9; break; }
+                    }
                 double refX = link.GangRow >= 0 ? pBody.X : body.Position.X;
                 double refZ = link.GangRow >= 0 ? pBody.Z : body.Position.Z;
                 double curLat = (animX - refX) * perpX + (animZ - refZ) * perpZ;
@@ -1819,7 +1848,7 @@ namespace SledWerks
                 // One that is not to pull at all gives way until the rope hangs again.
                 void RunFree(double along, double side, double push)
                 {
-                    double now = (ent.Pos.Motion.X * dirX + ent.Pos.Motion.Z * dirZ) * 60.0; bool tight = dxH * dirX + dzH * dirZ > 0 && dist + since > r.Length - 0.03; if (tight && push <= 0) along = Math.Max(0.0, Math.Min(along, vBodyAlong - 0.5));
+                    double now = (ent.Pos.Motion.X * dirX + ent.Pos.Motion.Z * dirZ) * 60.0; bool tight = dxH * dirX + dzH * dirZ > 0 && dist + since > r.Length - 0.03 || link.Caught; if (tight && push <= 0) along = Math.Max(0.0, Math.Min(along, vBodyAlong - 0.5));
                     double vx = dirX * along + perpX * side, vz = dirZ * along + perpZ * side, ease = Math.Min(1.0, 10.0 * dt);
                     double gain = (along - now) * ease, held = Math.Max(0.0, gain - (tight ? push / spec.MassKg : 9.81) * dt) / 60.0;
                     agent?.Controls.WalkVector.Set(vx / gaitDiv, 0, vz / gaitDiv);
@@ -1830,6 +1859,13 @@ namespace SledWerks
                     ent.Attributes?.SetBool("atlasSimValid", false);
                 }
 
+                // A tight rope with plenty of it out runs round something. Does it go farther back than the animal, then that is the bar or the load of the sled.
+                link.Caught = false;
+                if (link.GangRow >= 0 && r.Tension > 60 && dist < r.Length - 0.4)
+                {
+                    double back = dxH * dirX + dzH * dirZ;
+                    for (int k = 1; k < 8 && !link.Caught; k++) { var q = r.PointAt(r.Length * k / 8); double bx = (q.X - pBody.X) * dirX + (q.Z - pBody.Z) * dirZ; link.Caught = bx < Math.Min(back, 0.0) - 0.5; }
+                }
                 // Before a team can pull it has to stand in front of the sled. One that is still beside or behind it runs past, on a rope let out as far as that takes, and the others wait for it.
                 if (link.GangRow >= 0)
                 {
@@ -1840,11 +1876,11 @@ namespace SledWerks
                         if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
                         // past the sled on the side where it is, whatever its place: the other way round there is the sled in between
                         double clear = team.HalfWidth + 0.65, by = Math.Abs(curLat) > 0.3 ? Math.Sign(curLat) : link.GangSide, passLat = GameMath.Clamp((by * clear - curLat) * 3.0, -2.2, 2.2);
-                        double passV = Math.Min(spec.CanterSpeed, Math.Max(0.0, vBodyAlong)) + (Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
+                        double passV = Math.Min(spec.CanterSpeed * 1.4, Math.Max(0.0, vBodyAlong)) + (Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
                         RunFree(passV, passLat, slides || outrun ? 0.0 : maxPullN);
                         continue;
                     }
-                    if (r.Length > place + 0.05 && dist + since < r.Length - 0.1 && r.Spec?.Kind != GanglineKind) hands?.DrawIn(r.Id, Math.Max(place, dist + since + 0.05));
+                    if (r.Length > place + 0.05 && dist + since < r.Length - 0.1 && (r.Spec?.Kind != GanglineKind || r.Length > place + 1.45)) hands?.DrawIn(r.Id, Math.Max(place, dist + since + 0.05));
                     // They wait for the one that has to get past, but not right before a sled that comes on behind them: then they keep their places and let the ropes hang.
                     if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - 0.6 - ahead, 0.0, 1.5) : 0.8);
                 }
@@ -1978,6 +2014,22 @@ namespace SledWerks
             team.LastPullN = totalPullN;
             team.MinStamina = minStam;
             team.NeedsRecovery = anyRecover;
+        }
+
+        /// <summary>A rope that is caught on the bar or the load is lifted over it, and then runs from the bow to the animal on the side where that is.</summary>
+        void LiftOver(TraceLink link, ISubGridBody body, SledTeam team)
+        {
+            link.Caught = false;
+            if (atlas.GetRope(link.RopeId) is not { } r || sapi.World.GetEntityById(link.EntityId) is not { Alive: true } ent) return;
+            var bodyEnd = link.EntityIsA ? r.B : r.A; var animalEnd = link.EntityIsA ? r.A : r.B; var knot = body.LocalToWorld(bodyEnd.At); var neck = ent.Pos.XYZ.Add(0, link.Spec.HitchY, 0);
+            double dirX = Math.Cos(team.HeadingRad), dirZ = Math.Sin(team.HeadingRad), back = (neck.X - knot.X) * dirX + (neck.Z - knot.Z) * dirZ, lat = (neck.Z - knot.Z) * dirX - (neck.X - knot.X) * dirZ;
+            var way = new List<Vec3d> { knot };
+            // beside or behind the bow it goes round the corner of the sled first
+            if (back < 0) { double side = (lat < 0 ? -1 : 1) * Math.Min(Math.Abs(lat), team.HalfWidth + 0.3); way.Add(new Vec3d(knot.X + dirX * 0.3 - dirZ * side, knot.Y, knot.Z + dirZ * 0.3 + dirX * side)); }
+            way.Add(neck); double length = 0.5; for (int i = 1; i < way.Count; i++) length += way[i].DistanceTo(way[i - 1]);
+            if (link.EntityIsA) way.Reverse();
+            var laid = atlas.AddRope(r.Spec, r.A, r.B, Math.Min(length, r.Full), r.Full, way); if (laid == null) return;
+            laid.Note = r.Note; atlas.RemoveRope(r.Id); link.RopeId = laid.Id;
         }
 
         /// <summary>
