@@ -933,6 +933,13 @@ namespace SledWerks
             LaunchSled(by, pos, out _);
         }
 
+        /// <summary>Whether this rope lets somebody ready the sled that these blocks are. If it holds a harnessed animal of somebody else to one of them, it does not, and they are told whose it is.</summary>
+        bool MayReady(IServerPlayer by, ICollection<BlockPos> blocks, RopeEnd post, RopeEnd tied)
+        {
+            if (post.Tie != RopeTie.World || post.Cell == null || tied.Tie != RopeTie.Entity || !blocks.Contains(post.Cell) || sapi.World.GetEntityById(tied.EntityId) is not { Alive: true } animal || !animal.WatchedAttributes.GetBool(AttrHarnessed) || Whose.MayHandle(sapi, by, animal, out string whose)) return true;
+            Tell(by, "team-not-yours", whose); return false;
+        }
+
         public bool LaunchSled(IServerPlayer by, BlockPos handlebarPos, out ISubGridBody body)
         {
             body = null;
@@ -940,6 +947,8 @@ namespace SledWerks
             if (sapi.World.BlockAccessor.GetBlock(handlebarPos) is not BlockSledHandlebar bar) return false;
             if (SledShape.Find(sapi.World, handlebarPos, out var why, out var with) is not { } blocks) { Tell(by, why, with); return false; }
             if (by != null && blocks.Any(p => !sapi.World.Claims.TryAccess(by, p, EnumBlockAccessFlags.BuildOrBreak))) return false;
+            // With animals still tied to it, it asks whose they are, as the bar and parking do. Whoever finds a stranger's wolf on their own parked sled takes away the block that its rope is tied to.
+            if (by != null && atlas.Ropes.Any(r => !MayReady(by, blocks, r.A, r.B) || !MayReady(by, blocks, r.B, r.A))) return false;
             foreach (var p in blocks) if (sapi.World.BlockAccessor.GetBlock(p) is BlockSledBed bed) bed.TakeShape(sapi.World, p); else if (sapi.World.BlockAccessor.GetBlock(p) is BlockSledHandlebar stern) stern.TakeShape(sapi.World, p);          // laid before there were wide ones
             var assembled = atlas.Assemble("sled", blocks);
             if (assembled == null) return false;
@@ -983,7 +992,7 @@ namespace SledWerks
             if (!MayHandleTeam(by, body.Id)) return;
             foreach (var other in teams.Values) if (other.DriverUid == by.PlayerUID) ReleaseHandlebar(other, by);
             team.DriverUid = by.PlayerUID;
-            if (body.Tags.GetValueOrDefault(DrivenByTag) != by.PlayerUID) body.SetTag(DrivenByTag, by.PlayerUID);
+            Drove(team, body);
             team.Driver = by;
             team.DriverWasOnline = sapi.World.PlayerByUid(by.PlayerUID) != null;
             team.HandlebarCell = cell.Copy();
@@ -991,6 +1000,14 @@ namespace SledWerks
             StepOn(by, body, cell, where);
             Sound("block/leather", at);
             SendStatus(by, team, body);
+        }
+
+        /// <summary>
+        /// Writes on the sled who drove it last. Only with a team before it, or when nobody readied it: whoever took the bar of somebody else's empty sled for a moment would else have a say over the wolves that come before it later.
+        /// </summary>
+        static void Drove(SledTeam team, ISubGridBody body)
+        {
+            if (team.DriverUid is { } uid && body.Tags.GetValueOrDefault(DrivenByTag) != uid && (team.Traces.Count > 0 || !body.Tags.ContainsKey(ReadiedByTag))) body.SetTag(DrivenByTag, uid);
         }
 
         /// <summary>Whoever takes the bar from the snow steps onto the footboard behind it, or the team would leave without them.</summary>
@@ -1444,6 +1461,7 @@ namespace SledWerks
                 t.Traces.Sort((x, y) => x.GangRow != y.GangRow ? x.GangRow.CompareTo(y.GangRow) : x.GangSide.CompareTo(y.GangSide));
                 t.SnowHooked = hookedBodies.Contains(body.Id);
                 if (!t.SnowHooked && body.Tags.ContainsKey(SnowHookTag)) body.SetTag(SnowHookTag, null);
+                Drove(t, body);          // somebody has the bar and hitches only then
                 int maxRow = -1, leadGen = 0;
                 for (int i = 0; i < t.Traces.Count; i++) if (t.Traces[i].GangRow > maxRow) maxRow = t.Traces[i].GangRow;
                 for (int i = 0; i < t.Traces.Count; i++)
