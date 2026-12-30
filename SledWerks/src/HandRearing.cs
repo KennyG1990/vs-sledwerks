@@ -77,9 +77,11 @@ namespace SledWerks
         {
             if (!__result || !SledTeamSystem.InSledHarness(___entity)) return;
             string task = __0.GetType().Name;
-            foreach (string may in new[] { "AiTaskIdle", "AiTaskLookAround", "AiTaskFollowLead", "AiTaskGetOutOfWater", "AiTaskMeleeAttack" }) if (task.StartsWith(may, StringComparison.Ordinal)) return;
+            foreach (string may in new[] { "AiTaskIdle", "AiTaskLookAround", "AiTaskFollowLead", "AiTaskGetOutOfWater", "AiTaskMeleeAttack" }) if (task.StartsWith(may, StringComparison.Ordinal)) { CanTurn(___entity); return; }
             __result = false;
         }
+        /// <summary>The game settles how fast an animal turns when it sets out for its first walk. One that has stood in harness since the world was loaded had none, so it could not turn to whoever bites it. It gets the slowest turn the game has for animals.</summary>
+        static void CanTurn(Entity e) { if (e.GetBehavior<EntityBehaviorTaskAI>()?.PathTraverser is { curTurnRadPerSec: 0 } legs) legs.curTurnRadPerSec = 250 * 0.87266463f; }
         static bool TakesTheRope(EntityBehavior __instance, ref bool __result) { if (!Trusts(__instance.entity)) return true; __result = true; return false; }
         static void FollowsTheRope(Entity ___entity, ref int ___minGeneration) { if (___minGeneration > 0 && Trusts(___entity)) ___minGeneration = 0; }
 

@@ -204,6 +204,9 @@ namespace SledWerks
             public SledAnimalSpec Spec;
             public double LastSyncedStamina = 1.0;
             public double LastSyncedSatiety = 1.0;
+            /// <summary>How fresh and how well fed it is, to the last bit. The animal itself is told in steps of two percent: whatever is written there goes to every player near, each time.</summary>
+            public double Stamina = 1.0, Satiety = 1.0;
+            internal double HungerMul = 1.0;
             public int GangRow = -1;
             public int GangSide;
             public int Generation;
@@ -236,7 +239,7 @@ namespace SledWerks
             public bool BlockedGap;
             internal bool GapHeld;
             /// <summary>Seconds until the way ahead is looked at again, once a tick and not in every step of the physics, and what was seen: too narrow straight on, too narrow where they are being steered.</summary>
-            internal double LookIn;
+            internal double LookIn, SinceLook;
             internal bool Narrow, NarrowThere;
             public double LastPullN;
             /// <summary>How hard the driver's foot drags in the snow right now, in newtons.</summary>
@@ -1181,42 +1184,11 @@ namespace SledWerks
 
         // ------------------------------------------------------------ AI task stop & topology refresh
 
-        static FieldInfo aiTaskMgrField;
-        static PropertyInfo aiActiveSlotsProp;
-        static MethodInfo aiStopTasksMethod;
-        static FieldInfo aiPathField;
-        static FieldInfo aiPathActiveField;
-        static MethodInfo aiPathStopMethod;
-        static bool aiLookupDone;
-
         static void StopAiTasks(EntityAgent agent)
         {
-            var beh = agent?.GetBehavior("taskai");
-            if (beh == null) return;
-            if (!aiLookupDone)
-            {
-                aiLookupDone = true;
-                var bt = beh.GetType();
-                aiTaskMgrField = bt.GetField("TaskManager");
-                aiActiveSlotsProp = aiTaskMgrField?.FieldType.GetProperty("ActiveTasksBySlot");
-                aiStopTasksMethod = aiTaskMgrField?.FieldType.GetMethod("StopTasks", Type.EmptyTypes);
-                aiPathField = bt.GetField("PathTraverser");
-                aiPathActiveField = aiPathField?.FieldType.GetField("Active");
-                aiPathStopMethod = aiPathField?.FieldType.GetMethod("Stop", Type.EmptyTypes);
-            }
-            var mgr = aiTaskMgrField?.GetValue(beh);
-            if (mgr != null && aiStopTasksMethod != null)
-            {
-                if (aiActiveSlotsProp?.GetValue(mgr) is object[] slots)
-                {
-                    for (int i = 0; i < slots.Length; i++)
-                        if (slots[i] != null) { aiStopTasksMethod.Invoke(mgr, null); break; }
-                }
-                else aiStopTasksMethod.Invoke(mgr, null);
-            }
-            var trav = aiPathField?.GetValue(beh);
-            if (trav != null && aiPathStopMethod != null && (aiPathActiveField == null || (bool)aiPathActiveField.GetValue(trav)))
-                aiPathStopMethod.Invoke(trav, null);
+            if (agent?.GetBehavior<Vintagestory.GameContent.EntityBehaviorTaskAI>() is not { } ai) return;
+            if (ai.TaskManager?.ActiveTasksBySlot is { } now && Array.Exists(now, task => task != null)) ai.TaskManager.StopTasks();
+            if (ai.PathTraverser is { Active: true } legs) legs.Stop();
         }
 
         void CleanOrphans()
@@ -1355,9 +1327,11 @@ namespace SledWerks
                 if (!hitchedEntities.Add(eid)) continue;
                 if (!rebuildBuf.TryGetValue(bid, out var list)) rebuildBuf[bid] = list = new List<TraceLink>(4);
                 TryParseGangNote(r.Note, out int gRow, out int gSide);
-                double stamVal = ent.WatchedAttributes.HasAttribute(AttrStamina)
-                    ? ent.WatchedAttributes.GetDouble(AttrStamina, 1.0)
-                    : ent.WatchedAttributes.GetDouble(LegacyAttrStamina, 1.0);
+                double stamVal = ent.WatchedAttributes.GetDouble(LegacyAttrStamina, 1.0), satVal = ent.WatchedAttributes.GetDouble(AttrSatiety, 1.0);
+                if (ent.WatchedAttributes.HasAttribute(AttrStamina)) stamVal = ent.WatchedAttributes.GetDouble(AttrStamina, 1.0); else ent.WatchedAttributes.SetDouble(AttrStamina, stamVal);
+                if (!ent.WatchedAttributes.HasAttribute(AttrSatiety)) ent.WatchedAttributes.SetDouble(AttrSatiety, satVal);
+                // as exact as it was known, unless it has eaten or rested in the meantime
+                var was = teams.TryGetValue(bid, out var its) ? its.Traces.Find(l => l.EntityId == eid) : null;
                 list.Add(new TraceLink
                 {
                     RopeId = r.Id,
@@ -1365,7 +1339,9 @@ namespace SledWerks
                     EntityIsA = aEnt,
                     Spec = spec,
                     LastSyncedStamina = stamVal,
-                    LastSyncedSatiety = ent.WatchedAttributes.GetDouble(AttrSatiety, 1.0),
+                    LastSyncedSatiety = satVal,
+                    Stamina = was != null && was.LastSyncedStamina == stamVal ? was.Stamina : stamVal,
+                    Satiety = was != null && was.LastSyncedSatiety == satVal ? was.Satiety : satVal,
                     GangRow = gRow,
                     GangSide = gSide,
                     Generation = ent.WatchedAttributes.GetInt("generation", 0)
@@ -1473,27 +1449,22 @@ namespace SledWerks
                         float nextCur = Math.Max(0f, cur - (float)(0.8 * dt));
                         ht.SetFloat("currentsaturation", nextCur);
                         double nextSat = nextCur / max;
-                        if (link == null || Math.Abs(nextSat - link.LastSyncedSatiety) >= 0.02 || nextSat <= 0.051)
+                        if (Math.Abs(nextSat - link.LastSyncedSatiety) >= 0.02 || nextSat <= 0.051)
                         {
-                            if (link != null) link.LastSyncedSatiety = nextSat;
+                            link.LastSyncedSatiety = nextSat;
                             ent.WatchedAttributes.MarkPathDirty("hunger");
                         }
                     }
                 }
             }
-            if (sat < 0 && ent.WatchedAttributes != null)
+            if (sat < 0)
             {
-                sat = ent.WatchedAttributes.GetDouble(AttrSatiety, 1.0);
+                sat = link.Satiety;
                 if (dt > 0 && sat > 0.0)
                 {
                     double drain = (0.00045 + 0.00065 * GameMath.Clamp(workRatio, 0.0, 1.5)) * dt;
-                    sat = Math.Max(0.0, sat - drain);
-                    ent.WatchedAttributes.SetDouble(AttrSatiety, sat);
-                    if (link != null && (Math.Abs(sat - link.LastSyncedSatiety) >= 0.02 || sat <= 0.001 || sat >= 0.999))
-                    {
-                        link.LastSyncedSatiety = sat;
-                        ent.WatchedAttributes.MarkPathDirty(AttrSatiety);
-                    }
+                    link.Satiety = sat = Math.Max(0.0, sat - drain);
+                    Show(ent, AttrSatiety, ref link.Satiety, ref link.LastSyncedSatiety);
                 }
             }
             return sat >= 0 && sat < 0.15 ? 0.75 : 1.0;
@@ -1550,7 +1521,7 @@ namespace SledWerks
                             agent.Controls.Left = false;
                             agent.Controls.Right = false;
                         }
-                        double s = ent.WatchedAttributes.GetDouble(AttrStamina, 1.0);
+                        double s = link.Stamina;
                         if (s < 0.999)
                         {
                             s = Math.Min(1.0, s + dt / Math.Max(5.0, link.Spec.RecoverySec));
@@ -1672,7 +1643,7 @@ namespace SledWerks
         void StepTeam(SledTeam team, ISubGridBody body, double dt)
         {
             EnsureHeadingInitialized(team, body);
-            bool fresh = (team.LookIn -= dt) <= 0; if (fresh) team.LookIn = 0.045;
+            bool fresh = (team.LookIn -= dt) <= 0; double sinceLook = team.SinceLook += dt; if (fresh) { team.LookIn = 0.045; team.SinceLook = 0; }
 
             double minTurnRadius = 2.0, needWidth = 1.2;
             int liveCount = 0;
@@ -1687,7 +1658,7 @@ namespace SledWerks
                 var link = team.Traces[i];
                 var r = atlas.GetRope(link.RopeId);
                 var ent = sapi.World.GetEntityById(link.EntityId);
-                if (r == null || ent == null || !ent.Alive || !ent.WatchedAttributes.GetBool(AttrHarnessed)
+                if (r == null || ent == null || !ent.Alive || fresh && !ent.WatchedAttributes.GetBool(AttrHarnessed)
                     || (link.EntityIsA ? (r.A.Tie != RopeTie.Entity || r.A.EntityId != link.EntityId || r.B.Tie != RopeTie.Body || r.B.BodyId != body.Id)
                                        : (r.B.Tie != RopeTie.Entity || r.B.EntityId != link.EntityId || r.A.Tie != RopeTie.Body || r.A.BodyId != body.Id)))
                 {
@@ -1833,7 +1804,7 @@ namespace SledWerks
                 link.Stood = animX == link.LastX && animZ == link.LastZ ? link.Stood + dt : 0.0; link.LastX = animX; link.LastZ = animZ;
                 double since = link.Stood < 0.3 ? Math.Max(0.0, vBodyAlong) * link.Stood : 0.0;
                 bool grounded = ent.OnGround && !ent.Swimming;
-                double stam = ent.WatchedAttributes.GetDouble(AttrStamina, 1.0);
+                double stam = link.Stamina;
                 double ropeN = Math.Max(r.Tension, ent.WatchedAttributes.GetDouble("atlasTetherN", 0.0));
                 totalPullN += ropeN;
 
@@ -1856,7 +1827,8 @@ namespace SledWerks
 
                 double targetSpeed = effPace == 1 ? spec.WalkSpeed : effPace == 2 ? spec.TrotSpeed : spec.CanterSpeed;
                 double burstShare = GameMath.Clamp((stam - 0.05) / 0.25, 0.0, 1.0);
-                double hungerMul = HungerFactor(ent, link, dt, ropeN / Math.Max(1.0, spec.SustainedPullN));
+                if (fresh) link.HungerMul = HungerFactor(ent, link, sinceLook, ropeN / Math.Max(1.0, spec.SustainedPullN));
+                double hungerMul = link.HungerMul;
                 double maxPullN = (spec.SustainedPullN + (spec.BurstPullN - spec.SustainedPullN) * burstShare) * hungerMul * Vigour(link.Generation);
                 if (stam < 0.20) targetSpeed *= 0.60 + 0.40 * (stam / 0.20);
                 targetSpeed *= hungerMul;
@@ -2111,12 +2083,15 @@ namespace SledWerks
 
         static void WriteStamina(Entity ent, TraceLink link, double stam)
         {
-            ent.WatchedAttributes.SetDouble(AttrStamina, stam);
-            if (Math.Abs(stam - link.LastSyncedStamina) >= 0.02 || stam <= 0.001 || stam >= 0.999)
-            {
-                link.LastSyncedStamina = stam;
-                ent.WatchedAttributes.MarkPathDirty(AttrStamina);
-            }
+            link.Stamina = stam; Show(ent, AttrStamina, ref link.Stamina, ref link.LastSyncedStamina);
+        }
+
+        /// <summary>Writes a value into the animal, in steps of two percent and when it comes to either end. Has somebody else written there since, because it was fed for example, then that counts.</summary>
+        static void Show(Entity ent, string key, ref double value, ref double told)
+        {
+            if (Math.Abs(value - told) < 0.02 && value >= 0.999 == told >= 0.999 && value <= 0.001 == told <= 0.001) return;
+            double there = ent.WatchedAttributes.GetDouble(key, told); if (there != told) { value = told = there; return; }
+            told = value; ent.WatchedAttributes.SetDouble(key, value);
         }
 
         bool IsPathTooNarrow(IBlockAccessor ba, double x, double y, double z, double headingRad, double needWidth)
