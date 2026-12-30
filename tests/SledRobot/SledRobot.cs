@@ -175,6 +175,8 @@ namespace SledRobot
         {
             foreach (var r in atlas.Ropes.ToList()) atlas.RemoveRope(r.Id);
             foreach (var b in atlas.GetAllBodies().ToList()) atlas.RemoveBody(b.Id);
+            // what the part before has left lying, such as the hook of a sled that was taken away: whoever counts hooks would count it too
+            foreach (var e in sapi.World.LoadedEntities.Values.OfType<EntityItem>().ToList()) e.Die(EnumDespawnReason.Removed);
         }
 
         IEnumerable<double> EnsureChunks(int x0, int x1, int y, int z0, int z1)
@@ -1196,7 +1198,7 @@ namespace SledRobot
             foreach (var t in all) Despawn(t.Wolves); ClearWorld(); yield return 0.2;
         }
 
-        /// <summary>At full speed one of the rear pair is suddenly right behind the stern, where its rope runs under the sled. With a coil it has rope enough to get round, with an old towline too. With a rope of three and a half blocks nobody gets round: the others stop, until somebody gives it more.</summary>
+        /// <summary>At full speed one of the rear pair is suddenly right behind the stern, where its rope runs under the sled. With a coil it has rope enough to get round, with an old towline too. A rope of three and a half blocks is just enough round a sled two beds wide and three long: the driver is told, and the others hold back until it is past.</summary>
         IEnumerable<double> TestTeamBehind()
         {
             ClearWorld();
@@ -1207,7 +1209,7 @@ namespace SledRobot
             var men = names.Select((h, n) => Person("musher-" + n, 995260 + n)).ToArray(); void Stand() { for (int n = 0; n < 3; n++) men[n].Body.Pos.SetPos(crews[n].Sled.LocalToWorld(AtBar)); }
             double Front(int n, EntityAgent q) => crews[n].Sled.WorldToLocal(q.Pos.XYZ).X - 3; yield return 0.3; Stand(); for (int n = 0; n < 3; n++) { sleds.UseHandlebarAboard(men[n].Player, crews[n].Sled, cell, false); for (int k = 0; k < 3; k++) sleds.HandleInput(men[n].Player, new SledInputPacket { PaceStep = 1 }); }
             for (int i = 0; i < 200 && crews.Any(c => Along(c.Sled) < 7); i++) { Stand(); yield return 0.05; }
-            var speed = crews.Select(c => Along(c.Sled)).ToArray(); var most = new double[3]; var round = new double[] { -1, -1, -1 }; double stood = -1; var third = atlas.GetRope(crews[2].Team.Traces.First(l => l.EntityId == crews[2].Wolves[0].EntityId).RopeId); atlas.SetRopeLength(third.Id, 3.5, 3.5); bool told = false;
+            var speed = crews.Select(c => Along(c.Sled)).ToArray(); var most = new double[3]; var least = new double[] { 99, 99, 99 }; var round = new double[] { -1, -1, -1 }; var third = atlas.GetRope(crews[2].Team.Traces.First(l => l.EntityId == crews[2].Wolves[0].EntityId).RopeId); atlas.SetRopeLength(third.Id, 3.5, 3.5); bool told = false;
             void Fall()
             {
                 foreach (var c in crews) { var at = c.Sled.LocalToWorld(new Vec3d(-0.8, 0, 0.9)); c.Wolves[0].Pos.SetPos(at.X, ty + 1.05, at.Z); c.Wolves[0].Pos.Motion.Set(0, 0, 0); }
@@ -1217,20 +1219,20 @@ namespace SledRobot
             {
                 Stand(); yield return 0.05; double tick = (sapi.World.ElapsedMilliseconds - was) / 1000.0; was = sapi.World.ElapsedMilliseconds;
                 // a slow tick right after the fall throws the wolf anywhere, also through the sled: then it does not count, and all three fall once more
-                if (tick > .15 && i < 30 && again < 6 && stood < 0) { again++; Fall(); i = -1; Array.Fill(round, -1); slowest = 0; continue; }
+                if (tick > .15 && i < 30 && again < 6) { again++; Fall(); i = -1; Array.Fill(round, -1); Array.Fill(least, 99); slowest = 0; continue; }
                 slowest = Math.Max(slowest, tick);
                 if (i < 160 && i % 5 == 0) for (int n = 0; n < 3; n++) if (n == 0 || i % 20 == 0) sapi.Logger.Notification("[sledtest]   behind {0} {1:0.00} (tick {2:0.00}): {3:0.0} b/s, foot {4:0} N, {5}", n, i * .05, tick, Along(crews[n].Sled), crews[n].Team.FootN, string.Join(" | ", crews[n].Wolves.Select(q => { var at = crews[n].Sled.WorldToLocal(q.Pos.XYZ); var r = atlas.GetRope(crews[n].Team.Traces.First(l => l.EntityId == q.EntityId).RopeId); return FormattableString.Invariant($"{at.X - 3:0.0}/{at.Z - 1.0:0.0} v{q.Pos.Motion.X * 60:0.0} rope {r.Length:0.0} {r.Tension:0}N"); })));
-                for (int n = 0; n < 3; n++) { most[n] = Math.Max(most[n], Along(crews[n].Sled)); if (round[n] < 0 && Front(n, crews[n].Wolves[0]) > 1 && Along(crews[n].Sled) > 5) round[n] = (i + 1) * 0.05; }
+                for (int n = 0; n < 3; n++) { most[n] = Math.Max(most[n], Along(crews[n].Sled)); if (round[n] < 0) least[n] = Math.Min(least[n], Along(crews[n].Sled)); if (round[n] < 0 && Front(n, crews[n].Wolves[0]) > 1 && Along(crews[n].Sled) > 5) round[n] = (i + 1) * 0.05; }
                 told |= (bool)crews[2].Team.GetType().GetField("ToldStuck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(crews[2].Team);
-                if (stood < 0 && Along(crews[2].Sled) < 0.1) { stood = (i + 1) * 0.05; if (Front(2, crews[2].Wolves[0]) < 0) atlas.SetRopeLength(third.Id, 3.5, 10); }
                 if (round.All(q => q > 0)) break;
             }
             foreach (int n in new[] { 0, 1 }) Check($"a wolf that ends up behind the stern gets round and the team goes on, with {names[n]}", speed[n] > 6.5 && round[n] > 0 && round[n] < 10 && most[n] < 9.7 && crews[n].Team.Traces.Count == 4 && crews[n].Wolves.All(q => Hale(q) > 14.9), $"from {speed[n]:0.0} blocks/s, {most[n]:0.0} at most, in front again and above 5 blocks/s after {round[n]:0.0} s, the slowest tick {slowest:0.00} s, health {string.Join("/", crews[n].Wolves.Select(q => $"{Hale(q):0.0}"))}");
-            Check($"behind the stern on {names[2]} nobody gets round: the others stop, the driver is told, and with more rope they go on", speed[2] > 6.5 && told && stood > 0 && round[2] > stood && most[2] < 9.7 && crews[2].Team.Traces.Count == 4 && crews[2].Wolves.All(q => Hale(q) > 14.9), $"from {speed[2]:0.0} blocks/s, {most[2]:0.0} at most, told {told}, stood after {stood:0.0} s, going again {round[2]:0.0} s after the fall, health {string.Join("/", crews[2].Wolves.Select(q => $"{Hale(q):0.0}"))}");
-            // the same with one of the leaders, who has the longest way back. Every rope is there once, with its place, and as long as that needs
+            Check($"behind the stern on {names[2]}: the driver is told, the others hold back, and it just gets round", speed[2] > 6.5 && told && least[2] < 5 && round[2] > 0 && round[2] < 10 && Math.Abs((atlas.GetRope(third.Id)?.Full ?? 0) - 3.5) < .01 && most[2] < 9.7 && crews[2].Team.Traces.Count == 4 && crews[2].Wolves.All(q => Hale(q) > 14.9), $"from {speed[2]:0.0} blocks/s, {most[2]:0.0} at most, told {told}, {least[2]:0.0} at the lowest, in front again and above 5 blocks/s after {round[2]:0.0} s, health {string.Join("/", crews[2].Wolves.Select(q => $"{Hale(q):0.0}"))}");
+            // the same with one of the leaders, who has the longest way back. Every rope is there once, with its place, and about as long as that needs:
+            // it is only drawn in while it hangs loose, so whoever pulls at once may keep up to half a block too much. That still keeps clear of the pair ahead
             int ropes = atlas.Ropes.Count; { var at = crews[0].Sled.LocalToWorld(new Vec3d(-0.8, 0, 0.9)); crews[0].Wolves[2].Pos.SetPos(at.X, ty + 1.05, at.Z); crews[0].Wolves[2].Pos.Motion.Set(0, 0, 0); } double led = -1; for (int i = 0; i < 240 && led < 0; i++) { Stand(); yield return 0.05; if (i % 20 == 0) Trace(crews[0].Sled, crews[0].Wolves, $"leader {i * .05:0.0}"); if (i > 20 && Front(0, crews[0].Wolves[2]) > 4) led = (i + 1) * 0.05; }
             for (int i = 0; i < 40; i++) { Stand(); yield return 0.05; }
-            var left = crews[0].Team.Traces.Select(l => (R: atlas.GetRope(l.RopeId), l.GangRow, l.GangSide)).ToArray(); bool sound = left.Length == 4 && left.All(q => q.R != null && Math.Abs(q.R.Length - (2.8 + q.GangRow * 2.2)) < .3 && Math.Abs(q.R.Full - 10) < .01 && q.R.Note == FormattableString.Invariant($"gang:row={q.GangRow};side={q.GangSide}")) && left.Select(q => (q.GangRow, q.GangSide)).Distinct().Count() == 4;
+            var left = crews[0].Team.Traces.Select(l => (R: atlas.GetRope(l.RopeId), l.GangRow, l.GangSide)).ToArray(); bool sound = left.Length == 4 && left.All(q => q.R != null && Math.Abs(q.R.Length - (2.8 + q.GangRow * 2.2)) < .5 && Math.Abs(q.R.Full - 10) < .01 && q.R.Note == FormattableString.Invariant($"gang:row={q.GangRow};side={q.GangSide}")) && left.Select(q => (q.GangRow, q.GangSide)).Distinct().Count() == 4;
             Check("one of the leaders gets back to the front as well, and every rope is there once, as long as its place needs", led > 0 && sound && atlas.Ropes.Count == ropes, $"after {led:0.0} s; ropes {string.Join(" ", left.Select(q => $"{q.R?.Length:0.0}/{q.R?.Full:0}"))}, {atlas.Ropes.Count} of {ropes}");
             foreach (var g in men) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); foreach (var c in crews) Despawn(c.Wolves); ClearWorld(); yield return 0.2;
         }
