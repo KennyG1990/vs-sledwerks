@@ -1843,6 +1843,7 @@ namespace SledWerks
             }
 
             int effPace = team.Braked || stuck ? 0 : team.Pace;
+            bool waiting = stuck && !team.Braked && team.Pace > 0;          // told to go, and one of them has to come round first
             // Met at speed, the gap counts until she stands or is steered clear of it. Or the leaders run through while she slides on, and then pull her into the posts.
             if (effPace <= 0) team.Narrow = false; else if (fresh && !seen) team.Narrow = Tight(team.HeadingRad);
             bool narrow = effPace > 0 && (team.Narrow || team.GapHeld && team.SteerDir == 0 && body.LinearVelocity.LengthSq() > 0.09);
@@ -1904,7 +1905,7 @@ namespace SledWerks
                 var agent = ent as EntityAgent;
                 if (agent != null)
                 {
-                    if (fresh && (effPace > 0 || horizSpeed > 0.3)) StopAiTasks(agent);
+                    if (fresh && (effPace > 0 || waiting || horizSpeed > 0.3)) StopAiTasks(agent);
                     agent.Controls.Forward = false;
                     agent.Controls.Backward = false;
                     agent.Controls.Left = false;
@@ -1922,7 +1923,9 @@ namespace SledWerks
                 double ropeN = Math.Max(r.Tension, ent.WatchedAttributes.GetDouble("atlasTetherN", 0.0));
                 totalPullN += ropeN;
 
-                if ((effPace == 0 && !slides) || !grounded)
+                // The others stand and wait, but not the one they wait for: a step to the side is often all it takes, and standing there it would never get away. A rope that does not even reach round the corner of the stern would only make it tug at the sled: then it stands as well, and the driver has been told.
+                bool round = waiting && link.GangRow >= 0 && r.Full > Math.Sqrt(team.Long * team.Long + team.HalfWidth * team.HalfWidth) + 0.25 && Math.Max(dxH * dirX + dzH * dirZ, dxH * headX + dzH * headZ) + since < Math.Min(1.0, Math.Min(RowLength(link.GangRow), r.Full) * 0.4);
+                if ((effPace == 0 && !slides && !round) || !grounded)
                 {
                     if (effPace == 0 && !slides)
                     {

@@ -4,15 +4,15 @@
 
 Feed a wolf pup from your hand until it trusts you. Do that four times. Tie the four to a sled with real rope, hang your bags on the rails, step on the footboards, and leave everybody who is on foot behind.
 
-![Four wolves pull the loaded sled over the snow](docs/media/team.jpg)
+![Four wolves pull a sled two beds wide through a turn](docs/media/team.jpg)
 
-In the picture: 237 kilograms of sled, bags and iron, four wolves, 97 blocks in 14 seconds. That is a ride in the running game, with keys and mouse, not a number from a table.
+In the picture: a sled two beds wide, four wolves, 118 blocks in 14 seconds, 9.4 blocks a second at her fastest. You sprint at about seven. That is a ride in the running game, with keys and mouse, not a number from a table.
 
 There is no speed setting in here. The wolves pull on ropes. The ropes pull the sled. What you load has its real weight, right where you hung it. Load one side only, and she leans over in the first turn. Leave the big bag loose, brake hard, and it stays behind in the snow with everything in it. Tie a rope over it, and it stays on.
 
 | | |
 |---|---|
-| ![The big bag under its rope, side bags on the rails](docs/media/loaded.jpg) | ![A turn at speed](docs/media/turn.jpg) |
+| ![The big bag under its rope, side bags on the rails](docs/media/loaded.jpg) | ![Seen from the driver's place](docs/media/seat.jpg) |
 
 For Vintage Story `1.22.8`. Stands on **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** for the physics and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** for the ropes. You need both.
 
@@ -70,7 +70,7 @@ A stronger rope holds a harder knock. What a rope bears depends on what it is ma
 
 | File | What it is |
 |---|---|
-| [Atlas Core 0.3.0-rc.11](https://github.com/KennyG1990/vs-atlas-core/releases/tag/v0.3.0-rc.11) | The physics. **Required.** |
+| [Atlas Core 0.3.0-rc.12](https://github.com/KennyG1990/vs-atlas-core/releases/tag/v0.3.0-rc.12) | The physics. **Required.** |
 | [RopeWerks 0.1.0-rc.12](https://github.com/KennyG1990/vs-ropewerks/releases/tag/v0.1.0-rc.12) | The ropes. **Required.** |
 | [SledWerks 0.1.0-rc.5](https://github.com/KennyG1990/vs-sledwerks/releases/tag/v0.1.0-rc.5) | This mod |
 
