@@ -335,7 +335,17 @@ namespace SledWerks
             api.Event.OnEntityDeath += DropHarness;
         }
 
-        void OnRopeChanged(IRope a, IRope b) => topologyDirty = true;
+        /// <summary>A rope is in two. When it was one of a team, whoever drives hears of it: the ends hang there to be seen, but nobody looks at one rope among eight.</summary>
+        void OnRopeChanged(IRope a, IRope b)
+        {
+            topologyDirty = true;
+            foreach (var t in teams.Values)
+            {
+                var link = t.Traces.Find(l => l.RopeId == a.Id || l.RopeId == b.Id); if (link == null) continue;
+                sapi.Logger.Debug("[SledWerks] the rope of {0} is in two: {1}, which bears {2:0} N", sapi.World.GetEntityById(link.EntityId)?.Code, a.Spec?.Kind, a.Spec?.Breaks);
+                TellDriver(t.BodyId, "trace-broke", Array.Empty<object>()); return;
+            }
+        }
         void OnRopeDetached(IRope r, bool endB) => topologyDirty = true;
 
         public override void Dispose()
@@ -1591,7 +1601,7 @@ namespace SledWerks
         /// <summary>Whoever drives hears of it, or whoever is nearest.</summary>
         void TellDriver(Guid sled, string key, object[] args)
         {
-            var who = teams.TryGetValue(sled, out var t) && t.DriverUid != null ? sapi.World.PlayerByUid(t.DriverUid) as IServerPlayer : null;
+            var who = teams.TryGetValue(sled, out var t) && t.DriverUid != null ? sapi.World.PlayerByUid(t.DriverUid) as IServerPlayer ?? t.Driver : null;
             if (who == null && atlas.GetBody(sled) is { } b && sapi.World.NearestPlayer(b.Position.X, b.Position.Y, b.Position.Z) is IServerPlayer near && near.Entity?.Pos.DistanceTo(b.Position) < 16) who = near;
             Tell(who, key, args);
         }

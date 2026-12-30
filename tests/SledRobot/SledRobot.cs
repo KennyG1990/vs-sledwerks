@@ -1242,6 +1242,15 @@ namespace SledRobot
                 Check("a sled is not parked on the deck of something that can sail away, and on the ground it is", aboard && !parkedAboard && stays && toldLand == 1 && parkedAshore, $"stood on the deck {aboard}: parked {parkedAboard}, told {toldLand} times. Down on the ground {down}: parked {parkedAshore}");
                 sapi.World.BlockAccessor.WalkBlocks(new BlockPos((int)rx - 2, ty, (int)rz - 2, 0), new BlockPos((int)rx + 10, ty + 5, (int)rz + 8, 0), (b, x, y, z) => { if (b.Code?.Domain == "sledwerks") sapi.World.BlockAccessor.SetBlock(0, new BlockPos(x, y, z, 0)); });
             }
+
+            // a rope that breaks while they pull: whoever drives is told once, that wolf is out of the team and the other one pulls on. When a rope is untied nobody is told
+            {
+                ClearWorld(); yield return .3; var t = Team("parts", x0 + 8, ty, Lane(2), 5, kg: 250); var man = Person("teamster", 995404); yield return 1; void On() => man.Body.Pos.SetPos(t.Sled.LocalToWorld(AtBar)); int Heard() => man.Told.Count(c => c == "sledwerks-trace-broke");
+                On(); sleds.UseHandlebarAboard(man.Player, t.Sled, Bar, false); bool drives = t.Team.DriverUid == man.Player.PlayerUID; int before = t.Team.Traces.Count; atlas.GetRope(t.Team.Traces.First(l => l.EntityId == t.Wolves[0].EntityId).RopeId).Spec.Breaks = 40; for (int k = 0; k < 2; k++) sleds.HandleInput(man.Player, new SledInputPacket { PaceStep = 1 });
+                double broke = -1; for (double s = 0; s < 6; s += .1) { On(); yield return .1; if (broke < 0 && t.Team.Traces.Count == 1) broke = s; } int heard = Heard(), left = t.Team.Traces.Count; double speed = Along(t.Sled); bool other = left == 1 && t.Team.Traces[0].EntityId == t.Wolves[1].EntityId;
+                if (other) { var link = t.Team.Traces[0]; atlas.TieRope(link.RopeId, !link.EntityIsA, RopeEnd.Loose()); } for (double s = 0; s < 1; s += .1) { On(); yield return .1; } int after = Heard(), none = t.Team.Traces.Count;
+                Check("the driver is told when the rope of a wolf breaks, and not when one is untied", drives && before == 2 && broke >= 0 && heard == 1 && other && speed > .5 && none == 0 && after == 1, $"drives {drives}, {before} in the team, one rope broke after {broke:0.0} s, told {heard} times, {left} left and it is the other one {other}, which pulls on at {speed:0.0} blocks/s. Untied: {none} left, told {after} times in all");
+            }
             ClearWorld(); yield return .2;
         }
 
