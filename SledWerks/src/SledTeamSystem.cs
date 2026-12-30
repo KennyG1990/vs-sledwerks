@@ -878,7 +878,7 @@ namespace SledWerks
         {
             if (sapi == null || atlas == null || by?.Entity is { Alive: false } || pos == null) return;
             if (by != null && !sapi.World.Claims.TryAccess(by, pos, EnumBlockAccessFlags.Use)) return;
-            if (!sneak) { Tell(by, "sled-ashore"); return; }
+            if (!sneak) { Tell(by, sapi.World.BlockAccessor.GetBlock(pos) is BlockSledHandlebar { Low: false } ? "sled-old" : "sled-ashore"); return; }
             LaunchSled(by, pos, out _);
         }
 
@@ -889,6 +889,7 @@ namespace SledWerks
             if (sapi.World.BlockAccessor.GetBlock(handlebarPos) is not BlockSledHandlebar bar) return false;
             if (SledShape.Find(sapi.World, handlebarPos, out var why, out var with) is not { } blocks) { Tell(by, why, with); return false; }
             if (by != null && blocks.Any(p => !sapi.World.Claims.TryAccess(by, p, EnumBlockAccessFlags.BuildOrBreak))) return false;
+            foreach (var p in blocks) if (sapi.World.BlockAccessor.GetBlock(p) is BlockSledBed bed) bed.TakeShape(sapi.World, p); else if (sapi.World.BlockAccessor.GetBlock(p) is BlockSledHandlebar stern) stern.TakeShape(sapi.World, p);          // laid before there were wide ones
             var assembled = atlas.Assemble("sled", blocks);
             if (assembled == null) return false;
             assembled.SetTag(SledTag, "1");
@@ -1282,7 +1283,6 @@ namespace SledWerks
                 int row = slot / 2, side = (slot & 1) == 0 ? -1 : 1;
                 string place = FormattableString.Invariant($"gang:row={row};side={side}");
                 r.Note = string.IsNullOrEmpty(r.Note) ? place : r.Note + ";" + place;
-                if (SledShape.Bridle(body, aEnt ? r.B : r.A) is { } middle) atlas.TieRope(r.Id, aEnt, middle);
                 hands?.DrawIn(r.Id, Math.Min(RowLength(row), r.Full));
                 if (r.Full < RowLength(row) - 0.05) Tell(near, "towrope-short", r.Full.ToString("0.#"), RowLength(row).ToString("0.#"));
                 else Tell(near, "gangline-hitched", row + 1, Lang.GetL(near?.LanguageCode ?? "en", side < 0 ? "sledwerks:sled-side-left" : "sledwerks:sled-side-right"), count + 1);
@@ -1318,6 +1318,7 @@ namespace SledWerks
                 Guid bid = aEnt ? r.B.BodyId : r.A.BodyId;
                 var body = atlas.GetBody(bid);
                 if (body == null || !body.Tags.ContainsKey(SledTag)) continue;
+                if (SledShape.Bridle(body, aEnt ? r.B : r.A) is { } middle) atlas.TieRope(r.Id, aEnt, middle);
                 if (r.Spec?.Kind != GanglineKind && !TryParseGangNote(r.Note, out _, out _)) continue;          // a ninth one has no place in the team
                 if (!body.Tags.ContainsKey(TeamOwnerTag)) body.SetTag(TeamOwnerTag, "sledwerks");
                 long eid = aEnt ? r.A.EntityId : r.B.EntityId;
@@ -1708,7 +1709,7 @@ namespace SledWerks
             if (liveCount == 0) { team.LastPullN = 0; team.BlockedGap = false; return; }
             leadX /= Math.Max(1, frontCount); leadY /= Math.Max(1, frontCount); leadZ /= Math.Max(1, frontCount);
             if (liveCount >= 2) needWidth = Math.Max(needWidth, 2.0);
-            needWidth = Math.Max(needWidth, Math.Min(2.4, Math.Max(1.0, body.BoundingRadius * 0.85)));
+            needWidth = Math.Max(needWidth, team.HalfWidth * 2);          // the sled has to get through as well, with what hangs on its sides
 
             double horizSpeed = Math.Sqrt(body.LinearVelocity.X * body.LinearVelocity.X + body.LinearVelocity.Z * body.LinearVelocity.Z);
             var ba = sapi.World.BlockAccessor;
