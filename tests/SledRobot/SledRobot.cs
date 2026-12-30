@@ -1249,7 +1249,7 @@ namespace SledRobot
             const string Wheel = "sledwerks:sledbed-wheel-bed-north", Iron = "sledwerks:sledbed-iron-bed-north", Stern = "sledwerks:sledhandlebar-low-north", Back = "sledwerks:sledbag-back-lying-north", Side = "sledwerks:sledbag-side-lying-north";
 
             var made = sapi.World.GridRecipes.Where(r => r.Output?.Code?.ToString() == Wheel).ToList(); var shown = sapi.World.Blocks.Where(b => b?.Code?.Domain == "sledwerks" && b.Code.Path.Contains("wheel") || b?.Code?.Path.StartsWith("sledhandlebar-lowroll") == true).ToList(); string called = new ItemStack(sapi.World.GetBlock(new AssetLocation(Wheel))).GetName(); var listed = shown.Where(b => b.CreativeInventoryTabs is { Length: > 0 }).Select(b => b.Code.Path).ToList();
-            Check("it is crafted by hand, and one bed on wheels is in the list, not every shape of it", made.Count > 0 && made.All(r => r.ResolvedIngredients.Where(i => i != null).All(i => i.IsTool || i.ResolvedItemStack != null || i.Code != null)) && shown.Count == 36 && listed.Count == 1 && listed[0] == "sledbed-wheel-bed-north" && called == "Sled bed on wheels", $"{made.Count} recipes, {shown.Count} shapes, listed {string.Join(" ", listed)}, called '{called}'");
+            Check("it is crafted from things that exist, and one bed on wheels is in the list, not every shape of it", made.Count > 0 && made.All(r => r.ResolvedIngredients.Where(i => i != null).All(i => sapi.World.Collectibles.Any(c => c?.Code != null && i.SatisfiesAsIngredient(new ItemStack(c, c.MaxStackSize))))) && shown.Count == 36 && listed.Count == 1 && listed[0] == "sledbed-wheel-bed-north" && called == "Sled bed on wheels", $"{made.Count} recipes, {shown.Count} shapes, listed {string.Join(" ", listed)}, called '{called}'");
 
             // ---- what is built from it
             Face(BlockFacing.EAST); for (int x = 2; x >= 1; x--) Put(x, 0, 0, Wheel); Put(0, 0, 0, Stern); yield return .2; string narrow = Line(0);
@@ -1258,8 +1258,15 @@ namespace SledRobot
             bool ready = sleds.LaunchSled(man.Player, new BlockPos(ox, y, oz, 0), out var cart), other = sleds.LaunchSled(man.Player, new BlockPos(ox, y, oz + 6, 0), out var iron); yield return .5; if (!ready || !other) { Check("both are readied", false, string.Join(" ", man.Told)); yield break; }
             double top = cart.GetBlockPositions().Max(c => c.Y + sapi.World.GetBlock(new AssetLocation(cart.GetBlockCode(c.X, c.Y, c.Z))).CollisionBoxes.Max(q => q.Y2)), deck = sapi.World.GetBlock(new AssetLocation("sledwerks:sledbed-wheel-bow-east")).CollisionBoxes.Max(q => q.Y2);
             Check("a cart weighs 78 kg and is as low as a sled", cart.BlockCount == 3 && Math.Abs(cart.Mass - 78) < 1 && Math.Abs(iron.Mass - 50) < 1 && deck < .5 && top <= 1.01, $"{cart.Mass:0.0} kg in {cart.BlockCount} parts, the bed {deck:0.00} high, the bar {top:0.00}; a sled on iron {iron.Mass:0.0} kg");
-            ba.SetBlock(0, atlas.LivePos(cart.Id, 2, 0, 0)); yield return .4; int without = cart.BlockCount; string wrong = PutAt(atlas.LivePos(cart.Id, 2, 0, 0), Iron), right = PutAt(atlas.LivePos(cart.Id, 2, 0, 0), Wheel); yield return .4; string bow = cart.GetBlockCode(2, 0, 0);
-            Check("a bed that was taken out goes back only on wheels", without == 2 && wrong == "sledmixed" && right == "" && cart.BlockCount == 3 && bow == "sledwerks:sledbed-wheel-bow-east", $"{without} parts left, one on runners '{wrong}', one on wheels '{right}', then {cart.BlockCount} parts with {bow} in front"); atlas.RemoveBody(iron.Id); atlas.RemoveBody(cart.Id);
+            atlas.RemoveBody(iron.Id); atlas.RemoveBody(cart.Id); var open = MakeSled("open", new Vec3d(ox + 40, ty + 2, oz + 2), "wheel", kg: 128); yield return .5; var gap = atlas.LivePos(open.Id, 1, 0, 0);
+            ba.SetBlock(0, gap); ba.TriggerNeighbourBlockUpdate(gap); yield return .4; int without = open.BlockCount; string foot = open.GetBlockCode(0, 0, 0), wrong = PutAt(gap, Iron), right = PutAt(gap, Wheel); yield return .4; string back = open.GetBlockCode(1, 0, 0);
+            Check("a bed that is taken out of a cart goes back only on wheels, and the stern keeps its roller meanwhile", without == 5 && foot == "sledwerks:sledhandlebar-lowrollleft-east" && wrong == "sledmixed" && right == "" && open.BlockCount == 6 && back == "sledwerks:sledbed-wheel-bedleft-east", $"{without} of 6 parts left with {foot}, one on runners '{wrong}', one on wheels '{right}', then {open.BlockCount} parts with {back}"); atlas.RemoveBody(open.Id);
+
+            // set down by a command, where no red line keeps anybody from it: a bed on runners before one on wheels, three on wheels, a row of each. They are not readied, and the driver is told why
+            string Try(int z) { man.Told.Clear(); return sleds.LaunchSled(man.Player, new BlockPos(ox, y, oz + z, 0), out _) ? "readied" : man.Told.LastOrDefault() ?? "nothing said"; } void Set(int x, int z, string code) => ba.SetBlock(Id("sledwerks:" + code + "-east"), new BlockPos(ox + x, y, oz + z, 0));
+            foreach (var (z, beds) in new[] { (20, new[] { "wheel", "iron" }), (26, new[] { "wheel", "wheel", "wheel" }), (32, new[] { "wheel", "wheel" }) }) { Set(0, z, "sledhandlebar-low"); for (int k = 0; k < beds.Length; k++) Set(k + 1, z, $"sledbed-{beds[k]}-bed"); }
+            Set(0, 38, "sledhandlebar-low"); Set(0, 39, "sledhandlebar-low"); foreach (int x in new[] { 1, 2 }) { Set(x, 38, "sledbed-wheel-bed"); Set(x, 39, "sledbed-iron-bed"); } yield return .2; string mix = Try(20), three = Try(26), two = Try(32), rows = Try(38);
+            Check("a mixed or a too long cart is not readied, however it was set down", mix == "sledwerks-sled-mixed" && three == "sledwerks-sled-long-wheels" && rows == "sledwerks-sled-mixed" && two == "readied", $"one of each: {mix}; three on wheels: {three}; a row of each: {rows}; two on wheels: {two}"); ClearWorld(); BuildPad(ox - 14, ox + 104, ty, oz - 8, oz + 96, Soil); yield return .2;
 
             // ---- a wide one with bags and iron in it, readied, turned and parked: everything is still there
             for (int x = 2; x >= 1; x--) Put(x, 0, 12, Wheel); Put(0, 0, 12, Stern); for (int x = 2; x >= 1; x--) Put(x, 0, 13, Wheel); Put(0, 0, 13, Stern); yield return .2; string left = Line(12), rightRow = Line(13), hung = Put(1, 1, 12, Side, .05), lies = Put(2, 1, 12, Back); string bags = Is(1, 0, 11) + " " + Is(2, 1, 12);
@@ -1274,10 +1281,10 @@ namespace SledRobot
                 same &= to != BlockFacing.EAST && around == 2 && In(l) == 7 && In(r) == 3 && Codes(l) == $"sledhandlebar-lowrollleft-{to.Code} sledbed-wheel-bedleft-{to.Code} sledbed-wheel-bowleft-{to.Code}" && Codes(r) == Codes(l).Replace("left", "right"); kept += $" {to.Code} {In(l)}/{In(r)} and {around} bags"; bar = l;
             }
             Check("turned and parked, a cart has everything that was in it", same && kept.Contains(" and "), $"iron in the left and the right bed:{kept}");
-            string sternThen = "none"; if (same) { var to = ((BlockSledHandlebar)ba.GetBlock(bar)).Side; foreach (var p in new[] { bar, bar.AddCopy(to.GetCW()) }) for (int n = 2; n >= 1; n--) { var at = p.AddCopy(to.Normali.X * n, 0, to.Normali.Z * n); ba.SetBlock(0, at.UpCopy()); ba.SetBlock(0, at); ba.TriggerNeighbourBlockUpdate(at); } yield return .3; sternThen = ba.GetBlock(bar).Code.Path; }
-            Check("a stern without wheels before it stands on runners again", sternThen.StartsWith("sledhandlebar-lowleft-"), sternThen); ClearWorld(); BuildPad(ox - 14, ox + 104, ty, oz - 8, oz + 96, Soil);
+            string sternThen = "none", sternLast = "none"; if (same) { var to = ((BlockSledHandlebar)ba.GetBlock(bar)).Side; foreach (var p in new[] { bar, bar.AddCopy(to.GetCW()) }) for (int n = 2; n >= 1; n--) { var at = p.AddCopy(to.Normali.X * n, 0, to.Normali.Z * n); ba.SetBlock(0, at.UpCopy()); ba.SetBlock(0, at); ba.TriggerNeighbourBlockUpdate(at); } yield return .3; sternThen = ba.GetBlock(bar).Code.Path; var on = bar.AddCopy(to); ba.SetBlock(Id($"sledwerks:sledbed-iron-bed-{to.Code}"), on); ba.TriggerNeighbourBlockUpdate(on); yield return .3; sternLast = ba.GetBlock(bar).Code.Path; }
+            Check("a stern stands on runners again as soon as a bed on runners is before it", sternThen.StartsWith("sledhandlebar-lowrollleft-") && sternLast.StartsWith("sledhandlebar-lowleft-"), $"without a bed {sternThen}, then {sternLast}"); ClearWorld(); BuildPad(ox - 14, ox + 104, ty, oz - 8, oz + 96, Soil);
 
-            // ---- what the ground takes from it. From the speed that it loses on its way, so that it does not matter how fast the server's clock runs. 362 kg each: 82 of a cart, 80 of a driver, 200 of load
+            // ---- what the ground takes from it. From the speed that it loses on its way, so that it does not matter how fast the server's clock runs. 362 kg each, as much as a cart, its driver and 200 kg
             BuildPad(ox - 14, ox + 104, ty, oz + 9, oz + 16, "game:stonepath-free"); BuildPad(ox - 14, ox + 104, ty, oz + 33, oz + 40, "game:snowblock"); yield return .2; const double Kg = 362; double Weight = Kg * 9.81;
             var lanes = new[] { ("soil", 2, "wheel"), ("road", 12, "wheel"), ("iron on soil", 24, "iron"), ("snow", 36, "wheel") }.Select(l => (Name: l.Item1, Body: MakeSled("roll-" + l.Item2, new Vec3d(ox - 8, ty + 2, oz + l.Item2), l.Item3, kg: Kg))).ToArray(); yield return 1;
             foreach (var l in lanes) { l.Body.Wake(); l.Body.LinearVelocity = new Vec3d(5, 0, 0); } yield return .3; var v0 = lanes.Select(l => Along(l.Body)).ToArray(); var s0 = lanes.Select(l => l.Body.Position.X).ToArray(); var pull = new double[lanes.Length]; var stood = new double[lanes.Length];
@@ -1311,21 +1318,22 @@ namespace SledRobot
             // ---- the picture of the wheel: once round in 1.79 blocks, back again when it goes back, and no turn sideways or in a jump
             var turn = typeof(BlockSledBed).GetMethod("Rolled", BindingFlags.NonPublic | BindingFlags.Static); double Turns(double x, double z) => (double)turn.Invoke(null, new object[] { new Vec3d(5, 1, 5), new Vec3d(5 + x, 1, 5 + z), new Vec3d(1, 0, 0) }) / (Math.PI * 2);
             // and the way round, whichever way the cart points
-            var draw = typeof(BlockSledBed).GetMethod("Turn", BindingFlags.NonPublic | BindingFlags.Static); double least = 9; foreach (var f in BlockFacing.HORIZONTALS) { var m = Mat4f.Create(); draw.Invoke(null, new object[] { m, new Vec3d(3.5, .28, 2.5), f, .1 }); var p = Mat4f.MulWithVec4(m, new float[] { 3.5f, .56f, 2.5f, 1 }); least = Math.Min(least, (p[0] - 3.5) * f.Normali.X + (p[2] - 2.5) * f.Normali.Z); }
+            var draw = typeof(BlockSledBed).GetMethod("Turn", BindingFlags.NonPublic | BindingFlags.Static); double least = 9; foreach (var f in BlockFacing.HORIZONTALS) { var m = Mat4f.Create(); draw.Invoke(null, new object[] { m, new Vec3d(3.5, .28, 2.5), new float[] { f.GetCCW().Normali.X, 0, f.GetCCW().Normali.Z }, .1 }); var p = Mat4f.MulWithVec4(m, new float[] { 3.5f, .56f, 2.5f, 1 }); least = Math.Min(least, (p[0] - 3.5) * f.Normali.X + (p[2] - 2.5) * f.Normali.Z); }
             Check("the top of a wheel goes the way the cart goes, to all four sides", least > .025 && least < .03, $"{least:0.000} blocks ahead for a tenth of a radian, worked out 0.028");
             Check("a wheel turns once in 1.79 blocks, forwards and backwards, and not sideways", Math.Abs(Turns(1.787, 0) - 1) < .01 && Math.Abs(Turns(-1.787, 0) + 1) < .01 && Turns(0, 1) == 0 && Turns(40, 0) == 0, $"{Turns(1.787, 0):0.000} ahead, {Turns(-1.787, 0):0.000} back, {Turns(0, 1):0.000} sideways, {Turns(40, 0):0.000} in a jump of 40 blocks"); ClearWorld(); yield return .3;
         }
 
-        /// <summary>Ten carts beside ten sleds, all with four wolves. They run in turns, so that whatever else the computer does falls on both.</summary>
+        /// <summary>Ten carts beside ten sleds, all with four wolves. They run in turns, so that whatever else the computer does falls on both. What it costs when all of them stand is taken off, else the ten that wait would thin out the difference. It is the work of SledWerks that is timed here, not that of Atlas Core.</summary>
         IEnumerable<double> TestTenCarts()
         {
             ClearWorld();
             var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 10, x1 = sp.X + 110, z0 = sp.Z + 16, z1 = z0 + 124; foreach (var w in EnsureChunks(x0, x1, 10, z0, z1)) yield return w; int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0))); BuildPad(x0, x1, ty, z0, z0 + 61, "game:snowblock"); BuildPad(x0, x1, ty, z0 + 62, z1, "game:soil-medium-none"); yield return .3;
             var kinds = new[] { "iron", "wheel" }.Select((shoe, k) => new List<(ISubGridBody Sled, EntityAgent[] Wolves, SledTeamSystem.SledTeam Team)>()).ToArray(); for (int n = 0; n < 20; n++) { kinds[n / 10].Add(Team("ten-" + n, x0 + 6, ty, z0 + 4 + n * 6 + n / 10 * 2, 10, pairs: 2, shoe: n < 10 ? "iron" : "wheel")); yield return .15; } yield return 1;
-            var slow = typeof(SledTeamSystem).GetMethod("TickSlow", BindingFlags.NonPublic | BindingFlags.Instance); var slowly = new Work(); int ticks = 0; long count = sapi.Event.RegisterGameTickListener(_ => ticks++, 0); var timed = new Timed { Real = sleds }; var ms = new double[2]; var over = new int[2]; var way = new double[2];
+            var slow = typeof(SledTeamSystem).GetMethod("TickSlow", BindingFlags.NonPublic | BindingFlags.Instance); var slowly = new Work(); int ticks = 0; long count = sapi.Event.RegisterGameTickListener(_ => ticks++, 0); var timed = new Timed { Real = sleds }; var ms = new double[2]; var over = new int[2]; var way = new double[2]; double stand = 0;
             try
             {
-                atlas.RegisterForceProvider(timed); foreach (var t in kinds.SelectMany(k => k)) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 1.5;
+                atlas.RegisterForceProvider(timed); foreach (var t in kinds.SelectMany(k => k)) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 2;
+                ticks = 0; timed.Work.Reset(); slowly.Reset(); for (int n = 0; n < 20; n++) { yield return .2; slowly.Start(); slow.Invoke(sleds, new object[] { 0f }); slowly.Stop(); } stand = (timed.Work.Ms + slowly.Ms) / Math.Max(1, ticks);
                 for (int turn = 0; turn < 4; turn++)
                 {
                     int k = turn is 0 or 3 ? 0 : 1; var from = kinds[k].Select(t => t.Sled.Position.Clone()).ToArray(); foreach (var t in kinds[k]) sleds.CommandTeam(t.Sled.Id, pace: 2, headingRad: 0, braked: false); yield return 1.5;
@@ -1334,8 +1342,8 @@ namespace SledRobot
                 }
             }
             finally { atlas.RegisterForceProvider(sleds); sapi.Event.UnregisterGameTickListener(count); }
-            double sled = ms[0] / Math.Max(1, over[0]), cart = ms[1] / Math.Max(1, over[1]);
-            Check("ten carts cost no more than ten sleds", way.All(w => w > 25) && over.All(n => n > 80) && kinds.All(k => k.All(t => t.Team.Traces.Count == 4)) && cart < sled * 1.1 + .02 && cart < .5, $"{cart:0.000} ms a tick for ten carts with 40 wolves, {sled:0.000} for ten sleds, over {over[1]} and {over[0]} ticks; the slowest cart came {way[1]:0} blocks far, the slowest sled {way[0]:0}");
+            double sled = ms[0] / Math.Max(1, over[0]) - stand / 2, cart = ms[1] / Math.Max(1, over[1]) - stand / 2;
+            Check("ten carts cost no more than ten sleds", way.All(w => w > 25) && over.All(n => n > 80) && kinds.All(k => k.All(t => t.Team.Traces.Count == 4)) && sled > stand && cart < sled * 1.1 + .02 && cart < .5, $"{cart:0.000} ms a tick for ten carts with 40 wolves, {sled:0.000} for ten sleds, {stand:0.000} for all twenty standing, over {over[1]} and {over[0]} ticks; the slowest cart came {way[1]:0} blocks far, the slowest sled {way[0]:0}");
             foreach (var t in kinds.SelectMany(k => k)) Despawn(t.Wolves); ClearWorld(); yield return .3;
         }
 
@@ -1751,6 +1759,10 @@ namespace SledRobot
                 loaded.SetTag("sld.bags", FormattableString.Invariant($"{loaded.Mass:R}")); Check("a loaded sled with a rope over its bag is there to be saved", sleds.BagsOf(loaded.Id).Count() == 2 && sleds.BagsOf(loaded.Id).Sum(b => b.Straps) == 1, $"{sleds.BagsOf(loaded.Id).Count()} bags, {sleds.BagsOf(loaded.Id).Sum(b => b.Straps)} strap, {loaded.Mass:0} kg");
             }
             else Check("a loaded sled with a rope over its bag is there to be saved", false, "no sled");
+            // and a cart with something in it
+            foreach (var (code, x) in new[] { ("sledhandlebar-lowroll-east", 0), ("sledbed-wheel-bed-east", 1), ("sledbed-wheel-bow-east", 2) }) ba.SetBlock(Id("sledwerks:" + code), new BlockPos(sx + 12 + x, sy, sz + 6, 0));
+            sleds.LaunchSled(null, new BlockPos(sx + 12, sy, sz + 6, 0), out var cart); yield return .5; if (cart != null) { var box = (BlockEntityContainer)ba.GetBlockEntity(atlas.LivePos(cart.Id, 1, 0, 0)); box.Inventory[0].Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:ingot-iron")), 5); box.Inventory[0].MarkDirty(); box.MarkDirty(true); yield return .3; cart.SetTag("sld.cart", FormattableString.Invariant($"{cart.Mass:R}")); }
+            Check("a loaded cart is there to be saved", cart != null && cart.BlockCount == 3 && cart.Mass > 79, $"{cart?.BlockCount} parts, {cart?.Mass:0.0} kg");
             sled.SetTag("sld.savepose", FormattableString.Invariant($"{sled.Position.X:R};{sled.Position.Y:R};{sled.Position.Z:R}"));
 
             Check("sled restart setup saved 4-wolf sled, brake tag, snow hook & 0-wolf hooked sled",
@@ -1821,6 +1833,8 @@ namespace SledRobot
             var load = atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey("sld.bags")); double kg = load != null ? double.Parse(load.Tags["sld.bags"], CultureInfo.InvariantCulture) : 0; int iron = 0;
             if (load != null) foreach (var c in load.GetBlockPositions().Where(c => load.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag")).ToList()) iron += (sapi.World.BlockAccessor.GetBlockEntity(atlas.LivePos(load.Id, c.X, c.Y, c.Z)) as BlockEntityContainer)?.Inventory.Sum(q => q.StackSize) ?? 0;
             Check("bags, what is in them and the rope over them are the same after a restart", load != null && sleds.BagsOf(load.Id).Count() == 2 && sleds.BagsOf(load.Id).Sum(b => b.Straps) == 1 && iron == 22 && Math.Abs(load.Mass - kg) < 1, load == null ? "no sled" : $"{sleds.BagsOf(load.Id).Count()} bags with {iron} of 22 ingots, {sleds.BagsOf(load.Id).Sum(b => b.Straps)} strap, {load.Mass:0} kg, before {kg:0}");
+            var cart = atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey("sld.cart")); double was = cart != null ? double.Parse(cart.Tags["sld.cart"], CultureInfo.InvariantCulture) : 0; string parts = cart == null ? "no cart" : string.Join(" ", cart.GetBlockPositions().OrderBy(c => c.X).Select(c => cart.GetBlockCode(c.X, c.Y, c.Z))); int bars = cart == null ? 0 : (sapi.World.BlockAccessor.GetBlockEntity(atlas.LivePos(cart.Id, 1, 0, 0)) as BlockEntityContainer)?.Inventory.Sum(q => q.StackSize) ?? 0;
+            Check("a cart is the same after a restart, with what is in it", parts == "sledwerks:sledhandlebar-lowroll-east sledwerks:sledbed-wheel-bed-east sledwerks:sledbed-wheel-bow-east" && bars == 5 && Math.Abs(cart.Mass - was) < .5, $"{parts}, {bars} of 5 ingots, {cart?.Mass:0.0} kg, before {was:0.0}");
             ClearWorld();
         }
 

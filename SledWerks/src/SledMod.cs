@@ -172,33 +172,40 @@ namespace SledWerks
         /// <summary>It has an axle and wheels where the others have runners.</summary>
         public bool Rolls => Variant["shoe"] == "wheel";
 
-        // A bed on wheels under way is drawn by Atlas Core in two parts, and one of them turns.
+        // A bed on wheels under way is drawn by Atlas Core in two parts, and one of them turns. They are made once for every kind and way round, and copied from then on.
+        MeshData frame, wheels;
         public bool ReplacesBlock => Rolls;
         public IEnumerable<GridPart> CreateParts(ICoreClientAPI capi, IGridView grid, int x, int y, int z)
         {
-            if (!Rolls || Vintagestory.API.Common.Shape.TryGet(capi, Shape.Base.Clone().WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")) is not { } shape) yield break;
-            MeshData Only(string part) { capi.Tesselator.TesselateShape(this, shape, out var mesh, new Vec3f(0, Shape.rotateY, 0), null, new[] { part + "/*" }); return mesh?.Translate(x, y, z); }
-            yield return new GridPart { Mesh = Only("frame") };
-            var axle = new Vec3d(x + .5, y + WheelRadius, z + .5); var ahead = new Vec3d(Side.Normali.X, 0, Side.Normali.Z);
+            if (!Rolls) yield break;
+            if (wheels == null)
+            {
+                if (Vintagestory.API.Common.Shape.TryGet(capi, Shape.Base.Clone().WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")) is not { } shape) { capi.Logger.Error("[SledWerks] The shape {0} of {1} is missing, so it is not to be seen under way.", Shape.Base, Code); yield break; }
+                MeshData Only(string part) { capi.Tesselator.TesselateShape(this, shape, out var mesh, new Vec3f(0, Shape.rotateY, 0), null, new[] { part + "/*" }); return mesh; }
+                frame = Only("frame"); wheels = Only("wheels");
+            }
+            yield return new GridPart { Mesh = frame.Clone().Translate(x, y, z) };
+            var axle = new Vec3d(x + .5, y + WheelRadius, z + .5); var ahead = new Vec3d(Side.Normali.X, 0, Side.Normali.Z); var left = new float[] { Side.GetCCW().Normali.X, 0, Side.GetCCW().Normali.Z };
             Vec3d was = null; double turned = 0;
             yield return new GridPart
             {
-                Mesh = Only("wheels"),
+                Mesh = wheels.Clone().Translate(x, y, z),
                 Update = (part, body, dt) =>
                 {
+                    if (was != null && body.IsSleeping) return;          // it stands, and its wheels are as they were
                     var now = body.LocalToWorld(axle);
                     if (was != null) turned = (turned + Rolled(was, now, body.DirectionToWorld(ahead))) % (Math.PI * 2);
-                    was = now; Turn(part.Matrix, axle, Side, turned);
+                    was = now; Turn(part.Matrix, axle, left, turned);
                 }
             };
         }
         /// <summary>From the axle to the ground, in blocks.</summary>
         internal const double WheelRadius = 4.55 / 16;
-        /// <summary>Turns a wheel round its axle, the way it does when it rolls to the given side.</summary>
-        internal static void Turn(float[] m, Vec3d axle, BlockFacing side, double turned)
+        /// <summary>Turns a wheel round its axle, the way it does when it rolls ahead. The axle is given as the way to its left end.</summary>
+        internal static void Turn(float[] m, Vec3d axle, float[] left, double turned)
         {
-            var left = side.GetCCW().Normali; Mat4f.Identity(m); Mat4f.Translate(m, m, (float)axle.X, (float)axle.Y, (float)axle.Z);
-            Mat4f.Rotate(m, m, (float)turned, new float[] { left.X, 0, left.Z }); Mat4f.Translate(m, m, (float)-axle.X, (float)-axle.Y, (float)-axle.Z);
+            Mat4f.Identity(m); Mat4f.Translate(m, m, (float)axle.X, (float)axle.Y, (float)axle.Z);
+            Mat4f.Rotate(m, m, (float)turned, left); Mat4f.Translate(m, m, (float)-axle.X, (float)-axle.Y, (float)-axle.Z);
         }
         /// <summary>How far a wheel turns between two pictures, in radians: as far as its axle has come the way it points. Sideways it slides, and a jump is no rolling.</summary>
         internal static double Rolled(Vec3d was, Vec3d now, Vec3d ahead) => now.SquareDistanceTo(was) > 4 ? 0 : ((now.X - was.X) * ahead.X + (now.Y - was.Y) * ahead.Y + (now.Z - was.Z) * ahead.Z) / WheelRadius;
@@ -300,10 +307,11 @@ namespace SledWerks
             TakeShape(world, pos);
         }
 
-        /// <summary>Two sterns side by side have one long bar. Behind a bed on wheels a stern stands on a roller, else on runners.</summary>
+        /// <summary>Two sterns side by side have one long bar. Behind a bed on wheels a stern stands on a roller, behind one on runners on runners. While none is before it, it stays as it is: a bed that is taken out of a readied cart does not set its stern on iron.</summary>
         internal void TakeShape(IWorldAccessor world, BlockPos pos)
         {
-            if (!Low) return; string build = (world.BlockAccessor.GetBlock(pos.AddCopy(Side)) is BlockSledBed { Rolls: true } bed && bed.Side == Side ? "lowroll" : "low") + SledShape.Half(world.BlockAccessor, pos, this);
+            if (!Low) return; bool rolls = world.BlockAccessor.GetBlock(pos.AddCopy(Side)) is BlockSledBed bed && bed.Side == Side ? bed.Rolls : Variant["build"].StartsWith("lowroll", StringComparison.Ordinal);
+            string build = (rolls ? "lowroll" : "low") + SledShape.Half(world.BlockAccessor, pos, this);
             if (Variant["build"] == build || world.GetBlock(CodeWithVariant("build", build)) is not { } b) return;
             world.BlockAccessor.ExchangeBlock(b.Id, pos);
         }
