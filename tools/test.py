@@ -1,6 +1,6 @@
 """Disposable dedicated-server test runner for SledWerks and Layer-0 atlasRunner contacts.
 Never touches player saves, never uses vs-live, and never bundles SledRobot into release ZIPs."""
-import argparse, hashlib, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time, zipfile
+import argparse, ctypes, hashlib, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -93,6 +93,18 @@ def make_server_dir(prefix: str, mod_zips):
     return data, port, env, cmd, opt
 
 
+MOST_MEMORY = 6 << 30
+
+
+def memory_in_use(proc) -> int:
+    """What a program has asked Windows for, in bytes."""
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", ctypes.c_uint32), ("faults", ctypes.c_uint32)] + [(n, ctypes.c_size_t) for n in ("peak_set", "set", "peak_paged", "paged", "peak_nonpaged", "nonpaged", "private", "peak_private")]
+    c = Counters(cb=ctypes.sizeof(Counters))
+    ok = ctypes.windll.kernel32.K32GetProcessMemoryInfo(ctypes.c_void_p(int(proc._handle)), ctypes.byref(c), c.cb)
+    return c.private if ok else 0
+
+
 def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, timeout: int = 180):
     log = data / "Logs/server-main.log"
     if log.exists():
@@ -115,6 +127,12 @@ def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, tim
                 if tok in txt:
                     return True
                 if "[Fatal]" in txt:
+                    return False
+                # A server that runs away would take the memory of the whole computer long before its time is up.
+                if (much := memory_in_use(proc)) > MOST_MEMORY:
+                    print(f"STOPPED the server has {much / (1 << 30):.1f} GB and does not stop growing", flush=True)
+                    proc.kill()
+                    proc.wait()
                     return False
                 time.sleep(0.5)
             return False

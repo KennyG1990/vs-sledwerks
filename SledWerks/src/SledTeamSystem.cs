@@ -288,9 +288,14 @@ namespace SledWerks
             Grip = RopeGrip.None
         };
 
+        /// <summary>
+        /// A short line that runs straight from the stern to the hook. A rope with loose pieces would bend round the edge of the very hull it is tied to when the hook is right at the sled.
+        /// No pull makes that way shorter, so it pulls harder and harder until it tears or throws the sled.
+        /// </summary>
         public static RopeSpec SnowHookSpec => new()
         {
             Kind = SnowHookKind,
+            Straight = true,
             Texture = "ropewerks:rope/flax",
             Thickness = 0.06,
             KgPerBlock = 0.45,
@@ -768,12 +773,8 @@ namespace SledWerks
                 Tell(by, "snowhook-already");
                 return null;
             }
-            var attachLocal = body.WorldToLocal(body.Position);
-            double dist = body.LocalToWorld(attachLocal).DistanceTo(stakeWorld);
-            double useLen = GameMath.Clamp(dist + 0.10, 1.0, 8.8);
-            var r = atlas.AddRope(SnowHookSpec, RopeEnd.ToWorld(stakeWorld, groundPos.Copy()), RopeEnd.ToBody(body.Id, attachLocal, null), useLen, useLen + 0.4);
+            var r = HookLine(body, stakeWorld, groundPos.Copy(), 0.5);
             if (r == null) return null;
-            body.SetTag(SnowHookTag, r.Id.ToString("N"));
             var team = GetOrCreateTeam(body);
             team.SnowHooked = true;
             team.Pace = 0;
@@ -788,6 +789,28 @@ namespace SledWerks
             Sound("block/snow", stakeWorld);
             Tell(by, "snowhook-staked");
             return r;
+        }
+
+        /// <summary>The line from a hook in the ground to its sled, with a hand's breadth to spare.</summary>
+        IRope HookLine(ISubGridBody body, Vec3d stake, BlockPos ground, double least)
+        {
+            var (at, cell) = BackEdge(body);
+            double length = Math.Max(least, body.LocalToWorld(at).DistanceTo(stake) + 0.10);
+            var r = atlas.AddRope(SnowHookSpec, RopeEnd.ToWorld(stake, ground), RopeEnd.ToBody(body.Id, at, cell), length, length + 0.4);
+            if (r != null) body.SetTag(SnowHookTag, r.Id.ToString("N"));
+            return r;
+        }
+
+        /// <summary>Low down in the middle of the stern's back edge, outside the hull.</summary>
+        static (Vec3d LocalAt, BlockPos Cell) BackEdge(ISubGridBody body)
+        {
+            var ahead = ((body.Tags.TryGetValue(SledBowTag, out var code) ? BlockFacing.FromCode(code) : null) ?? BlockFacing.NORTH).Normali;
+            int Along(BlockPos p) => p.X * ahead.X + p.Z * ahead.Z;
+            var cells = body.GetBlockPositions();
+            if (cells.Count == 0) return (body.WorldToLocal(body.Position), null);
+            int back = cells.Min(Along);
+            var low = cells.Where(p => Along(p) == back).GroupBy(p => p.Y).OrderBy(g => g.Key).First().ToList();
+            return (new Vec3d(low.Average(p => p.X) + 0.5 - ahead.X * 0.5, low[0].Y + 0.3, low.Average(p => p.Z) + 0.5 - ahead.Z * 0.5), low[0].Copy());
         }
 
         public bool PullSnowHookAt(IServerPlayer by, BlockPos pos)
@@ -1308,8 +1331,12 @@ namespace SledWerks
             {
                 if (r.Spec?.Kind == SnowHookKind)
                 {
-                    if (r.A.Tie == RopeTie.World && r.B.Tie == RopeTie.Body) hookedBodies.Add(r.B.BodyId);
-                    else if (r.B.Tie == RopeTie.World && r.A.Tie == RopeTie.Body) hookedBodies.Add(r.A.BodyId);
+                    bool first = r.A.Tie == RopeTie.World;
+                    if ((first ? r.B : r.A).Tie != RopeTie.Body || (first ? r.A : r.B).Tie != RopeTie.World) continue;
+                    var (stake, tied) = first ? (r.A, r.B) : (r.B, r.A);
+                    hookedBodies.Add(tied.BodyId);
+                    // Older versions tied loose rope to the middle of the hull. It is changed for a straight line, no shorter than it was.
+                    if (!r.Spec.Straight && atlas.GetBody(tied.BodyId) is { } held && HookLine(held, stake.At, stake.Cell, r.Length) != null) atlas.RemoveRope(r.Id);
                     continue;
                 }
                 bool aEnt = r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Body;
