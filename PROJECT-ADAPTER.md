@@ -6,7 +6,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 
 - **Project ID:** `vs-sledwerks` (`modid: sledwerks`)
 - **Repository:** `https://github.com/KennyG1990/vs-sledwerks` (public)
-- **Owner:** Moshine (`KennyG1990`)
+- **Maintainer:** Moshine (`KennyG1990`)
 - **Objective & Scope:** Standalone Vintage Story `1.22.8+` winter sled and dog-sled mod built cleanly on top of `atlasphysics` (`Atlas Core`) and `ropewerks` (`RopeWerks`) without requiring airship/ship mods or duplicating physics, collision, or rope machinery. See [docs/NORTH-STAR.md](docs/NORTH-STAR.md).
 - **Accepted Decisions:**
   - **Strict Mod Delineation:** Generic directional terrain-dependent sliding friction (`atlasRunner`: `"wood" | "bone" | "iron"` on snow, ice, road, and bare soil) belongs in Layer-0 `vs-atlas-core` with zero sled/animal lore. Ropes/coils stay in `vs-ropewerks`. Winter sled blocks, ganglines, snow hooks, sled harnesses, musher controls, wolf/dog team behavior, art, and handbook entries live exclusively in `vs-sledwerks`.
@@ -25,8 +25,8 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 ## 3. Authority
 
 - **Protected Paths:** Never modify `%APPDATA%\Vintagestory`. Coordinate before editing shared files in `vs-atlas-core` (preserve peer WIP; keep Atlas Core strictly Layer-0 physics-only). Never commit secrets, personal names, local paths, or `vs-live` editor code.
-- **Branching & Releases:** Public GitHub Releases and ModDB uploads require explicit owner authorization (**Red**).
-- **Independent Verification:** Agents own automated, live-host, and independent read-only verification (`mod-reviewer`). Use `Status: Review` strictly for cross-agent peer review (`Awaiting: Claude|Gemini|Codex`), never park routine reviews on the owner, and close verified work directly to `Status: Done` / `Awaiting: Nobody`.
+- **Branching & Releases:** Public GitHub Releases and ModDB uploads are **Red** actions.
+- **Independent Verification:** Agents own automated, live-host, and independent read-only verification (`mod-reviewer`). Use `Status: Review` strictly for cross-agent peer review (`Awaiting: Claude|Gemini|Codex`), and close verified work directly to `Status: Done` / `Awaiting: Nobody`.
 
 ## 4. Resources
 
