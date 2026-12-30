@@ -12,6 +12,7 @@ using SledWerks;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Config;
+using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
@@ -871,17 +872,22 @@ namespace SledRobot
                 bool ate = fed.Wolves.All(wolf => sleds.FeedAnimal(owner.Player, wolf, owner.Slot) && wolf.WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 0) > 0.99) && owner.Slot.Empty;
                 int gx = (int)Math.Floor(gap.Wolves.Max(q => q.Pos.X)) + 2, gz = (int)Math.Floor(gap.Wolves.Average(q => q.Pos.Z)); void Posts(int id) { for (int y = ty + 1; y <= ty + 2; y++) foreach (int z in new[] { gz - 1, gz + 1 }) ba.SetBlock(id, new BlockPos(gx, y, z, 0)); }
                 Posts(rock); yield return 0.3;
-                SledTeamSystem.TraceLink Fast() => fast.Team.Traces.First(l => l.EntityId == fast.Wolves[0].EntityId); int news = 0; fast.Wolves[0].WatchedAttributes.RegisterModifiedListener(SledTeamSystem.AttrStamina, () => news++); double stam = Fast().Stamina, sat = Fast().Satiety; var all = new[] { turn2, turn10, hungry, fed, gap, fast }; var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); double Way(int n) => all[n].Sled.Position.DistanceTo(from[n]);
+                SledTeamSystem.TraceLink Fast() => fast.Team.Traces.First(l => l.EntityId == fast.Wolves[0].EntityId); int news = 0; fast.Wolves[0].WatchedAttributes.RegisterModifiedListener(SledTeamSystem.AttrStamina, () => news++);
+                // one that has eaten by itself has the game's own hunger as well, as every mother has
+                var own = new TreeAttribute(); own.SetFloat("currentsaturation", 900); own.SetFloat("maxsaturation", 1500); fast.Wolves[1].WatchedAttributes["hunger"] = own; int meals = 0; fast.Wolves[1].WatchedAttributes.RegisterModifiedListener("hunger", () => meals++);
+                double stam = Fast().Stamina, sat = Fast().Satiety; var all = new[] { turn2, turn10, hungry, fed, gap, fast }; var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); double Way(int n) => all[n].Sled.Position.DistanceTo(from[n]);
                 foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: t.Sled == fast.Sled ? 3 : 2, headingRad: 0.0, steerDir: t.Sled == turn2.Sled || t.Sled == turn10.Sled ? -1 : 0, braked: false);
                 yield return 0.8; double g2 = Math.Abs(turn2.Team.HeadingRad), g10 = Math.Abs(turn10.Team.HeadingRad), stood = Way(4), w2 = Way(0), w10 = Way(1); bool refused = gap.Team.BlockedGap;
                 foreach (var t in new[] { turn2, turn10 }) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
                 Posts(0); yield return 5.2;
-                double slow = Way(2), quick = Way(3), on = Way(4), tired = Fast().Stamina, emptier = Fast().Satiety; int often = news; double shown = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
+                double slow = Way(2), quick = Way(3), on = Way(4), tired = Fast().Stamina, emptier = Fast().Satiety; int often = news, hungers = meals; float left = own.GetFloat("currentsaturation"); double[] Pull() => hungry.Team.Traces.Select(l => (double)typeof(SledTeamSystem.TraceLink).GetField("HungerMul", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(l)).ToArray(); var weak = Pull(); Refresh(); var stillWeak = Pull(); double shown = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
                 yield return 2.5; double rested = Fast().Stamina;
                 Check("generation 10 in front turns the team sharper than generation 2", g10 > g2 * 1.15 && g2 > 0.05, $"{g2:0.00} rad on {w2:0.0} blocks against {g10:0.00} on {w10:0.0}");
                 Check("a hungry pair is slower than one that was fed from the hand", ate && slow > 1 && quick > slow * 1.15, $"fed {ate}, {slow:0.0} blocks against {quick:0.0} in 6 s");
                 Check("a gap of one block stops the team, and when it is gone they go on", refused && stood < 0.5 && on > 3, $"refused {refused}, {stood:0.0} blocks before it, {on:0.0} after it was opened");
                 Check("running tires them and makes them hungry, standing rests them", tired < stam - 0.01 && emptier < sat && rested > tired && Math.Abs(shown - tired) < .021 && often < 30, $"breath {stam:0.00} to {tired:0.00} and back to {rested:0.00}, players see {shown:0.00} and were told {often} times in 6 s, food {sat:0.0000} to {emptier:0.0000}");
+                Check("a starving pair stays weak when the team is put together anew", weak.Length == 2 && weak.All(q => q < 1) && stillWeak.SequenceEqual(weak), $"pulls {string.Join("/", weak.Select(q => $"{q:0.00}"))} of its strength before and {string.Join("/", stillWeak.Select(q => $"{q:0.00}"))} after");
+                Check("the game's own hunger is not sent over and over", left < 900 && left > 880 && hungers <= 1, $"{900 - left:0.0} of 1500 used up in 6 s, told {hungers} times");
                 Check("nobody is hurt by all that", all.SelectMany(t => t.Wolves).All(q => Hale(q) > 14.9), string.Join(" ", all.Select(t => string.Join("/", t.Wolves.Select(q => $"{Hale(q):0.0}")))));
 
                 // one bar, one driver; what is sent arrives as it was sent
@@ -898,6 +904,14 @@ namespace SledRobot
                 try { var hG = EnumHandHandling.NotHandled; var hS = EnumHandHandling.NotHandled; sapi.World.GetItem(new AssetLocation("sledwerks:gangline")).OnHeldInteractStart(owner.Slot, owner.Body, null, null, true, ref hG); sapi.World.GetItem(new AssetLocation("sledwerks:snowhook")).OnHeldInteractStart(owner.Slot, owner.Body, null, null, true, ref hS); rests = hG == EnumHandHandling.NotHandled && hS == EnumHandHandling.NotHandled; }
                 finally { sapi.ObjectCache.Remove("villagers.off"); }
                 Check("switched off, the things in the hand do nothing", rests, $"{rests}");
+
+                // the wolves that guard a village are nobody's to harness or to raise, and one that a village gave away is like any other
+                {
+                    var guard = SpawnAnimal("game:wolf-eurasian-adult-female", x0 + 6, ty + 1.1, Lane(6), 10); guard.WatchedAttributes.SetString("village:belongs", "oakham"); bool kept = !sleds.TryHarness(null, guard, null) && !guard.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed); sleds.Registry.Match(guard, out _, out var why, out _);
+                    var young = SpawnAnimal("game:wolf-eurasian-baby-female", x0 + 7, ty + 1.1, Lane(6)); bool raised = sleds.Registry.Young(young) != null; young.WatchedAttributes.SetString("village:belongs", "oakham"); bool pupKept = sleds.Registry.Young(young) == null;
+                    guard.WatchedAttributes.SetString("village:belongs", ""); bool given = sleds.TryHarness(null, guard, null); Despawn(new[] { guard, young });
+                    Check("nobody puts a harness on a wolf that guards a village", kept && why == "harness-village" && raised && pupKept && given, $"refused {kept} ({why}), its pup is left alone {pupKept}, any other pup can be raised {raised}, one that was given away takes the harness {given}");
+                }
 
                 // a wolf waits in our own harness. In that of another mod it does what that mod wants
                 {
