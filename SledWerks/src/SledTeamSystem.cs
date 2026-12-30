@@ -1237,7 +1237,7 @@ namespace SledWerks
                         Guid bid = r.A.Tie == RopeTie.Body ? r.A.BodyId : r.B.Tie == RopeTie.Body ? r.B.BodyId : Guid.Empty;
                         var b = bid != Guid.Empty ? atlas.GetBody(bid) : null;
                         b?.SetTag(SnowHookTag, null);
-                        var at = Ground(r) ?? b?.Position ?? r.B.At; int other = Ground(r) != null ? -1 : inGround.FindIndex(g => g.DistanceTo(at) < 14);
+                        var at = Ground(r) ?? b?.Position ?? r.PointAt(0); int other = Ground(r) != null ? -1 : inGround.FindIndex(g => g.DistanceTo(at) < 14);
                         if (other >= 0) inGround.RemoveAt(other);
                         else if (at != null && sapi.World.GetItem(new AssetLocation("sledwerks:snowhook")) is { } shItem) sapi.World.SpawnItemEntity(new ItemStack(shItem, 1), at.AddCopy(0, 0.5, 0));
                         orphanBuf.Add(r.Id);
