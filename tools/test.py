@@ -16,6 +16,7 @@ GAME_REFS = [
     GAME / "Lib/protobuf-net.dll",
     GAME / "Lib/cairo-sharp.dll",
     GAME / "Mods/VSSurvivalMod.dll",
+    GAME / "Mods/VSEssentials.dll",
 ]
 
 
@@ -120,12 +121,16 @@ def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, tim
         booted = False
         finished = False
         try:
-            booted = wait_for("Dedicated Server now running", 90)
+            booted = wait_for("Dedicated Server now running", 240)
             if booted:
                 for c in commands:
                     send(c)
                     time.sleep(0.2)
-                finished = wait_for(done_token, timeout)
+                    # one part after the other on the same server
+                    if c.startswith("/sledtest ") and not wait_for(f"[sledtest] DONE {c.split()[1]} ", timeout):
+                        break
+                else:
+                    finished = wait_for(done_token, timeout)
         finally:
             if proc.poll() is None:
                 send("/stop")
@@ -138,16 +143,19 @@ def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, tim
     return booted, finished, proc.returncode, txt
 
 
-def run_robot_mode(mode: str, robot_zip: Path, extra_zips=(), data_override=None, timeout=260):
+def run_robot_mode(modes, robot_zip: Path, extra_zips=(), data_override=None, timeout=260):
+    """One part, or several one after the other on one server: a start of the server takes longer than most parts."""
+    modes = [modes] if isinstance(modes, str) else list(modes)
+    mode = modes[0]
     mods = [DIST / "atlasphysics.zip", DIST / "ropewerks.zip", DIST / "sledwerks.zip", robot_zip, *extra_zips]
     if data_override is None:
         data, port, env, cmd, opt = make_server_dir(mode, mods)
     else:
         data, port, env, cmd, opt = data_override
     t0 = time.monotonic()
-    booted, finished, rc, txt = boot_and_run(data, port, cmd, opt, ["/weather setprecip -1", "/weather acp 0", "/weather setw still", f"/sledtest {mode}"], f"[sledtest] DONE {mode}", timeout)
+    booted, finished, rc, txt = boot_and_run(data, port, cmd, opt, ["/weather setprecip -1", "/weather acp 0", "/weather setw still", *(f"/sledtest {m}" for m in modes)], f"[sledtest] DONE {modes[-1]} ", timeout)
     dt = time.monotonic() - t0
-    print(f"=== {mode} {dt:.0f}s (boot={booted} done={finished} rc={rc}) ===", flush=True)
+    print(f"=== {' '.join(modes)} {dt:.0f}s (boot={booted} done={finished} rc={rc}) ===", flush=True)
     for line in txt.splitlines():
         if re.search(r"\[sledtest\]|\[(?:Fatal|Error)\]|Exception", line, re.I):
             print(line[:480], flush=True)
@@ -159,7 +167,8 @@ def run_robot_mode(mode: str, robot_zip: Path, extra_zips=(), data_override=None
     passes = len(re.findall(r"\[sledtest\] PASS ", txt))
     fails = len(re.findall(r"\[sledtest\] FAIL ", txt))
     mod_errs = [l for l in txt.splitlines() if re.search(r"\[(Fatal|Error)\]", l) and any(m in l.lower() for m in ("sledwerks", "atlasphysics", "ropewerks", "sledrobot"))]
-    ok = booted and finished and rc == 0 and passes > 0 and fails == 0 and not mod_errs
+    counted = all(re.search(rf"\[sledtest\] DONE {m} pass=[1-9]", txt) for m in modes)
+    ok = booted and finished and rc == 0 and counted and fails == 0 and not mod_errs
     return ok, passes, fails, (data, port, env, cmd, opt)
 
 
@@ -239,13 +248,26 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "teamrun", "restart", "standalone", "interop", "all"])
+    p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
     args = p.parse_args()
     modes = ["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    parts = []
+    for m in modes:
+        parts += ["habits", "stops", "stumbles", "teamrun"] if m == "team" else [m]
+    plain = [m for m in parts if m not in ("restart", "standalone", "interop")]
+    modes = [m for m in parts if m not in plain]
 
     robot_zip = build_all()
     total_pass, total_fail = 0, 0
     overall = True
+
+    for group in ([[m] for m in plain] if args.apart else [plain] if plain else []):
+        ok, ps, fl, srv = run_robot_mode(group, robot_zip)
+        shutil.rmtree(srv[0], ignore_errors=True)
+        total_pass += ps
+        total_fail += fl
+        overall &= ok
 
     for m in modes:
         if m == "restart":
@@ -305,12 +327,6 @@ def main():
                         z.write(f, f.relative_to(hh_root).as_posix())
             print(f"ZIP_SHA256 {hh_zip.name} {sha256_file(hh_zip)}", flush=True)
             ok, ps, fl, srv = run_robot_mode("interop", robot_zip, extra_zips=[hh_zip])
-            shutil.rmtree(srv[0], ignore_errors=True)
-            total_pass += ps
-            total_fail += fl
-            overall &= ok
-        else:
-            ok, ps, fl, srv = run_robot_mode(m, robot_zip)
             shutil.rmtree(srv[0], ignore_errors=True)
             total_pass += ps
             total_fail += fl

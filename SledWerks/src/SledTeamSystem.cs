@@ -205,6 +205,8 @@ namespace SledWerks
             public int GangRow = -1;
             public int GangSide;
             public int Generation;
+            /// <summary>Where the animal was in the last step of the physics, and for how long it has been standing there.</summary>
+            internal double LastX, LastZ, Stood;
         }
 
         public sealed class SledTeam
@@ -226,6 +228,8 @@ namespace SledWerks
             public bool SnowHooked;
             public bool BlockedGap;
             public double LastPullN;
+            /// <summary>How hard the driver's foot drags in the snow right now, in newtons.</summary>
+            public double FootN;
             public double MinStamina = 1.0;
             public bool NeedsRecovery;
             public bool SignalDirty = true;
@@ -1252,6 +1256,9 @@ namespace SledWerks
         {
             foreach (var r in atlas.Ropes.ToList())
             {
+                // Nobody runs at the end of it any more: the place is free for the next one.
+                if (r.Spec?.Kind != GanglineKind && r.A.Tie != RopeTie.Entity && r.B.Tie != RopeTie.Entity && TryParseGangNote(r.Note, out _, out _))
+                    r.Note = string.Join(";", r.Note.Split(';').Where(p => !p.StartsWith("gang:", StringComparison.Ordinal) && !p.StartsWith("side=", StringComparison.Ordinal)));
                 if (r.Spec?.Kind?.StartsWith("ropewerks:coil-", StringComparison.Ordinal) != true || TryParseGangNote(r.Note, out _, out _)) continue;
                 bool aEnt = r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Body, bEnt = r.B.Tie == RopeTie.Entity && r.A.Tie == RopeTie.Body;
                 if (!aEnt && !bEnt) continue;
@@ -1490,7 +1497,7 @@ namespace SledWerks
                 if (body == null) continue;
                 if (t.Pace == 0 && t.Traces.Count > 0)
                 {
-                    bool anyRecover = false;
+                    bool anyRecover = false, still = body.LinearVelocity.LengthSq() < 0.09;          // while she slides out the team runs on before her
                     double minS = 1.0;
                     for (int i = 0; i < t.Traces.Count; i++)
                     {
@@ -1499,7 +1506,7 @@ namespace SledWerks
                         if (ent is EntityAgent agent)
                         {
                             StopAiTasks(agent);
-                            agent.Controls.WalkVector.Set(0, 0, 0);
+                            if (still) agent.Controls.WalkVector.Set(0, 0, 0);
                             agent.Controls.Forward = false;
                             agent.Controls.Backward = false;
                             agent.Controls.Left = false;
@@ -1699,7 +1706,9 @@ namespace SledWerks
             // Musher runner-carving & rockered bow alignment: flexible ash runners + musher leaning into the turn
             // overcome rigid flat-blade yaw lock so high-grip snow runners carve smooth sweeping arcs without jackknifing,
             // while ice keeps low lateral resistance (genuine wide corner drift) and soil/brake halt cleanly.
-            if (effPace > 0 && !team.Braked && body.OnGround && body.Tags.TryGetValue(SledBowTag, out var bowCode) && BlockFacing.FromCode(bowCode) is { } bowFace)
+            // Whoever stands on the runners also keeps her straight while she slides out.
+            bool slides = effPace == 0 && body.LinearVelocity.X * Math.Cos(team.HeadingRad) + body.LinearVelocity.Z * Math.Sin(team.HeadingRad) > 0.3;
+            if ((effPace > 0 || slides) && !team.Braked && body.OnGround && body.Tags.TryGetValue(SledBowTag, out var bowCode) && BlockFacing.FromCode(bowCode) is { } bowFace)
             {
                 var bowW = body.DirectionToWorld(new Vec3d(bowFace.Normali.X, 0, bowFace.Normali.Z));
                 if (bowW.X * bowW.X + bowW.Z * bowW.Z > 1e-4)
@@ -1708,17 +1717,7 @@ namespace SledWerks
                     double yawErr = WrapRad(team.HeadingRad - bowRad);
                     if (Math.Abs(yawErr) > 0.015 || Math.Abs(body.AngularVelocity.Y) > 0.05)
                     {
-                        if (team.RunnerMinYVer != body.BlocksVersion)
-                        {
-                            team.RunnerMinY = SledModSystem.MinLocalY(body);
-                            team.RunnerMinYVer = body.BlocksVersion;
-                        }
-                        var com = body.LocalCenterOfMass;
-                        var runnerAt = body.LocalToWorld(new Vec3d(com.X, team.RunnerMinY, com.Z));
-                        gapProbe.Set((int)Math.Floor(runnerAt.X), Math.Max(1, (int)Math.Floor(runnerAt.Y - 0.15)), (int)Math.Floor(runnerAt.Z));
-                        var underBlk = ba.GetBlock(gapProbe, BlockLayersAccess.MostSolid);
-                        bool onIce = underBlk?.BlockMaterial == EnumBlockMaterial.Ice;
-                        double latMuEst = onIce ? 0.16 : 0.85;
+                        double latMuEst = OnIce(team, body) ? 0.16 : 0.85;
                         double carveScale = GameMath.Clamp(0.55 + horizSpeed * 0.22, 0.55, 1.5);
                         // Right-handed Y-up: increasing bowRad (East -> South) requires negative omegaY.
                         double wantOmegaY = Math.Abs(yawErr) > 0.015 ? -GameMath.Clamp(yawErr * 3.2 * carveScale, -1.6, 1.6) : 0.0;
@@ -1737,6 +1736,7 @@ namespace SledWerks
             double perpX = -dirZ, perpZ = dirX;
             double vBodyAlong = body.LinearVelocity.X * dirX + body.LinearVelocity.Z * dirZ;
             double totalPullN = 0, minStam = 1.0;
+            DragFoot(team, body, effPace, vBodyAlong, dirX, dirZ, dt);
             bool anyRecover = false, lining = false;
 
             for (int idx = 0; idx < team.Traces.Count; idx++)
@@ -1764,14 +1764,17 @@ namespace SledWerks
 
                 double dxH = animX - pBody.X, dyH = pAnimY - pBody.Y, dzH = animZ - pBody.Z;
                 double dist = Math.Sqrt(dxH * dxH + dyH * dyH + dzH * dzH);
+                // The game moves an animal once in a tick, the sled goes on in steps in between. So the rope is longest right after the animal has moved, and that is the moment that counts for a rope that is to hang.
+                link.Stood = animX == link.LastX && animZ == link.LastZ ? link.Stood + dt : 0.0; link.LastX = animX; link.LastZ = animZ;
+                double since = link.Stood < 0.3 ? Math.Max(0.0, vBodyAlong) * link.Stood : 0.0;
                 bool grounded = ent.OnGround && !ent.Swimming;
                 double stam = ent.WatchedAttributes.GetDouble(AttrStamina, 1.0);
                 double ropeN = Math.Max(r.Tension, ent.WatchedAttributes.GetDouble("atlasTetherN", 0.0));
                 totalPullN += ropeN;
 
-                if (effPace == 0 || !grounded)
+                if ((effPace == 0 && !slides) || !grounded)
                 {
-                    if (effPace == 0)
+                    if (effPace == 0 && !slides)
                     {
                         double damp = Math.Max(0.0, 1.0 - 10.0 * dt);
                         ent.Pos.Motion.X *= damp;
@@ -1792,6 +1795,7 @@ namespace SledWerks
                 double maxPullN = (spec.SustainedPullN + (spec.BurstPullN - spec.SustainedPullN) * burstShare) * hungerMul * Vigour(link.Generation);
                 if (stam < 0.20) targetSpeed *= 0.60 + 0.40 * (stam / 0.20);
                 targetSpeed *= hungerMul;
+                bool outrun = vBodyAlong > targetSpeed + 0.05;
 
                 float faceYaw = (float)Math.Atan2(dirX, dirZ);
                 ent.Pos.Yaw = faceYaw;
@@ -1802,34 +1806,56 @@ namespace SledWerks
                 double curLat = (animX - refX) * perpX + (animZ - refZ) * perpZ;
                 double latV = GameMath.Clamp((laneOffset - curLat) * (link.GangRow >= 0 ? 2.2 : 1.4), -1.8, 1.8);
 
+                gapProbe.Set((int)Math.Floor(animX), Math.Max(1, (int)Math.Floor(animY - 0.1)), (int)Math.Floor(animZ));
+                double surfWalk = GameMath.Clamp(ba.GetBlock(gapProbe)?.WalkSpeedMultiplier ?? 1.0, 0.5, 2.0);
+                double gaitDiv = 135.0 * surfWalk;
+                // Runs beside or before the sled at a speed of its own. "push" is how hard it may speed up while its rope is tight: more than an animal can pull and it would drag her along, faster and faster.
+                // One that is not to pull at all gives way until the rope hangs again.
+                void RunFree(double along, double side, double push)
+                {
+                    double now = (ent.Pos.Motion.X * dirX + ent.Pos.Motion.Z * dirZ) * 60.0; bool tight = dist + since > r.Length - 0.03; if (tight && push <= 0) along = Math.Max(0.0, Math.Min(along, vBodyAlong - 0.5));
+                    double vx = dirX * along + perpX * side, vz = dirZ * along + perpZ * side, ease = Math.Min(1.0, 10.0 * dt);
+                    double gain = (along - now) * ease, held = Math.Max(0.0, gain - (tight ? push / spec.MassKg : 9.81) * dt) / 60.0;
+                    agent?.Controls.WalkVector.Set(vx / gaitDiv, 0, vz / gaitDiv);
+                    ent.Pos.Motion.X += (vx / 60.0 - ent.Pos.Motion.X) * ease - dirX * held;
+                    ent.Pos.Motion.Z += (vz / 60.0 - ent.Pos.Motion.Z) * ease - dirZ * held;
+                    ent.Attributes?.SetDouble("atlasPullFx", 0);
+                    ent.Attributes?.SetDouble("atlasPullFz", 0);
+                    ent.Attributes?.SetBool("atlasSimValid", false);
+                }
+
                 // Before a team can pull it has to stand in front of the sled. One that is still beside or behind it runs past, on a rope let out as far as that takes, and the others wait for it.
                 if (link.GangRow >= 0)
                 {
-                    double ahead = dxH * dirX + dzH * dirZ, place = Math.Min(RowLength(link.GangRow), r.Full);
+                    double ahead = dxH * dirX + dzH * dirZ + since, place = Math.Min(RowLength(link.GangRow), r.Full);
                     if (ahead < Math.Min(1.0, place * 0.4))
                     {
                         lining = true;
                         if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) hands?.DrawIn(r.Id, Math.Min(r.Full, dist + 0.8));
                         double clear = team.HalfWidth + 0.65, passLat = GameMath.Clamp((link.GangSide * clear - curLat) * 3.0, -2.2, 2.2);
-                        double passV = Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? Math.Max(0.0, vBodyAlong) + 2.4 : Math.Max(0.0, vBodyAlong) + 0.2;
-                        double px = dirX * passV + perpX * passLat, pz = dirZ * passV + perpZ * passLat, ease = Math.Min(1.0, 10.0 * dt);
-                        agent?.Controls.WalkVector.Set(px / 135.0, 0, pz / 135.0);
-                        ent.Pos.Motion.X += (px / 60.0 - ent.Pos.Motion.X) * ease;
-                        ent.Pos.Motion.Z += (pz / 60.0 - ent.Pos.Motion.Z) * ease;
-                        ent.Attributes?.SetDouble("atlasPullFx", 0);
-                        ent.Attributes?.SetDouble("atlasPullFz", 0);
-                        ent.Attributes?.SetBool("atlasSimValid", false);
+                        double passV = Math.Min(spec.CanterSpeed, Math.Max(0.0, vBodyAlong)) + (Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? 2.4 : 0.2);
+                        RunFree(passV, passLat, slides || outrun ? 0.0 : maxPullN);
                         continue;
                     }
-                    if (r.Length > place + 0.05 && dist < r.Length - 0.1 && r.Spec?.Kind != GanglineKind) hands?.DrawIn(r.Id, Math.Max(place, dist + 0.05));
-                    if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, 0.8);
+                    if (r.Length > place + 0.05 && dist + since < r.Length - 0.1 && r.Spec?.Kind != GanglineKind) hands?.DrawIn(r.Id, Math.Max(place, dist + since + 0.05));
+                    // They wait for the one that has to get past, but not right before a sled that comes on behind them: then they keep their places and let the ropes hang.
+                    if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, vBodyAlong > 0.8 ? vBodyAlong + GameMath.Clamp(place - ahead, 0.0, 1.5) : 0.8);
+                }
+                // Told to halt or to go slower, or tired: no team stops dead in front of a sled that still slides. It runs on before it, on a slack rope, and slows down as the sled does.
+                if (slides || outrun)
+                {
+                    // Ropes that hang low hardly pull, and there is room for one tick that is longer than the last.
+                    double ahead = dxH * dirX + dzH * dirZ + since, keep = Math.Max(1.0, (link.GangRow >= 0 ? Math.Min(RowLength(link.GangRow), r.Full) : r.Length) - 0.6);
+                    RunFree(GameMath.Clamp(vBodyAlong + (keep - ahead) * 2.0, 0.0, Math.Max(vBodyAlong, spec.CanterSpeed) + 1.5), latV, 0.0);
+                    if (effPace >= 3) WriteStamina(ent, link, stam = Math.Max(0.0, stam - 0.18 / Math.Max(5.0, spec.StaminaSec) * dt));
+                    else if (stam < 1.0) WriteStamina(ent, link, stam = Math.Min(1.0, stam + 0.25 * dt / Math.Max(5.0, spec.RecoverySec)));
+                    if (stam < 0.999) anyRecover = true;
+                    if (stam < minStam) minStam = stam;
+                    continue;
                 }
 
                 double vAnimX = ent.Pos.Motion.X * 60.0, vAnimZ = ent.Pos.Motion.Z * 60.0;
                 double slackLeft = r.Length - dist;
-                gapProbe.Set((int)Math.Floor(animX), Math.Max(1, (int)Math.Floor(animY - 0.1)), (int)Math.Floor(animZ));
-                double surfWalk = GameMath.Clamp(ba.GetBlock(gapProbe)?.WalkSpeedMultiplier ?? 1.0, 0.5, 2.0);
-                double gaitDiv = 135.0 * surfWalk;
                 if (slackLeft > 0.05 && ropeN < 20.0)
                 {
                     double closing = GameMath.Clamp(slackLeft * 1.5, 0.30, 1.2);
@@ -1945,6 +1971,26 @@ namespace SledWerks
             team.LastPullN = totalPullN;
             team.MinStamina = minStam;
             team.NeedsRecovery = anyRecover;
+        }
+
+        /// <summary>
+        /// Whoever drives and wants to go slower than the sled does drags a foot: half of 80 kg on snow, next to nothing on ice. From a run a light sled stands after some twenty blocks, one of 460 kg after forty. In a hurry there is the claw.
+        /// </summary>
+        void DragFoot(SledTeam team, ISubGridBody body, int pace, double along, double dirX, double dirZ, double dt)
+        {
+            team.FootN = 0; if (team.DriverUid == null || team.Braked || pace >= 3 || !body.OnGround || team.Traces.Count == 0) return;
+            var kind = team.Traces[^1].Spec; double over = pace == 0 ? along : along - (pace == 1 ? kind.WalkSpeed : kind.TrotSpeed) - 0.2; if (over <= 0) return;
+            double grip = OnIce(team, body) ? 0.1 : 0.5, n = Math.Min(80 * 9.81 * grip * Math.Min(1.0, over / (pace == 0 ? 0.1 : 0.5)), body.Mass * along / dt * 0.5);
+            team.FootN = n; body.AddForce(new Vec3d(-dirX * n, 0, -dirZ * n));
+        }
+
+        /// <summary>What the runners stand on.</summary>
+        bool OnIce(SledTeam team, ISubGridBody body)
+        {
+            if (team.RunnerMinYVer != body.BlocksVersion) { team.RunnerMinY = SledModSystem.MinLocalY(body); team.RunnerMinYVer = body.BlocksVersion; }
+            var com = body.LocalCenterOfMass; var at = body.LocalToWorld(new Vec3d(com.X, team.RunnerMinY, com.Z));
+            gapProbe.Set((int)Math.Floor(at.X), Math.Max(1, (int)Math.Floor(at.Y - 0.15)), (int)Math.Floor(at.Z));
+            return sapi.World.BlockAccessor.GetBlock(gapProbe, BlockLayersAccess.MostSolid)?.BlockMaterial == EnumBlockMaterial.Ice;
         }
 
         static void WriteStamina(Entity ent, TraceLink link, double stam)

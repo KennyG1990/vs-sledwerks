@@ -83,13 +83,10 @@ namespace SledWerks
 
         public static bool IsSledFeedItem(ItemStack stack)
         {
-            string path = stack?.Collectible?.Code?.Path;
-            if (string.IsNullOrEmpty(path) || path.StartsWith("fishing", StringComparison.OrdinalIgnoreCase)) return false;
-            return path.Contains("meat", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("poultry", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("fish", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("fat", StringComparison.OrdinalIgnoreCase)
-                || path.Equals("bone", StringComparison.OrdinalIgnoreCase);
+            // The game marks what is meat, and mods with food do the same. By its name alone a fisherman's coat would be a meal, a stuffed trout and copper sulfate too.
+            if (stack?.Collectible is not { Code.Path: { } path } what) return false;
+            return path is "fat" or "bone" || path.StartsWith("fishraw-", StringComparison.Ordinal)
+                || what.Attributes?["foodTags"]?.AsArray<string>(null)?.Contains("meat") == true;
         }
 
         public static double MinLocalY(ISubGridBody body)

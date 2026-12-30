@@ -154,10 +154,14 @@ namespace SledWerks
             var from = sled.LocalToWorld(b.At); BlockPos to = null; var who = driver(sled.Id);
             // On somebody else's land they could not pick it up again.
             bool Theirs(BlockPos p) => sapi.World.Claims?.Get(p) is not { Length: > 0 } || who != null && sapi.World.Claims.TestAccess(who, p, EnumBlockAccessFlags.BuildOrBreak) == EnumWorldAccessResponse.Granted;
-            for (int ring = 0; ring < 3 && to == null; ring++)
+            // Not under the sled, and not where it is about to slide: a bag in front of the bow is a kerb. In a stop it is thrown forward and rolls off to the side.
+            var cells = sled.GetBlockPositions(); double x0 = cells.Min(c => c.X), x1 = cells.Max(c => c.X) + 1, z0 = cells.Min(c => c.Z), z1 = cells.Max(c => c.Z) + 1; var goes = sled.DirectionToLocal(sled.LinearVelocity); double Ahead(double v) => Math.Clamp(v, -8, 8) * .6;
+            bool InTheWay(BlockPos p) { var l = sled.WorldToLocal(new Vec3d(p.X + .5, sled.Position.Y, p.Z + .5)); return l.X > x0 + Math.Min(0, Ahead(goes.X)) - .75 && l.X < x1 + Math.Max(0, Ahead(goes.X)) + .75 && l.Z > z0 + Math.Min(0, Ahead(goes.Z)) - .75 && l.Z < z1 + Math.Max(0, Ahead(goes.Z)) + .75; }
+            var spots = new List<(double X, double Z, double Far)>(); for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) { double ex = dx - push.X, ez = dz - push.Z; spots.Add((from.X + dx, from.Z + dz, ex * ex + ez * ez)); } spots.Sort((a, c) => a.Far.CompareTo(c.Far));
+            foreach (var (sx, sz, _) in spots)
                 for (int dy = 1; dy >= -4 && to == null; dy--)
                 {
-                    var p = new BlockPos((int)Math.Floor(from.X + push.X * (1 + ring * .7)), (int)Math.Floor(from.Y) + dy, (int)Math.Floor(from.Z + push.Z * (1 + ring * .7)), 0); if (p.Y < 1) break;
+                    var p = new BlockPos((int)Math.Floor(sx), (int)Math.Floor(from.Y) + dy, (int)Math.Floor(sz), 0); if (p.Y < 1 || InTheWay(p)) break;
                     if (ba.GetBlock(p).IsReplacableBy(lying) && !ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid() && ba.GetBlock(p.DownCopy()).CanAttachBlockAt(ba, lying, p.DownCopy(), BlockFacing.UP) && Theirs(p)) to = p;
                 }
             if (to == null) return false;          // nowhere to lie, over water or on somebody else's land: then it stays where it is
