@@ -74,7 +74,7 @@ namespace SledHands
             // A window without a screen never holds the mouse. For the player's hands it has to look as if it did.
             harmony = new Harmony("sledhands"); var clicks = AccessTools.TypeByName("Vintagestory.Client.NoObf.SystemMouseInWorldInteractions"); foreach (var name in new[] { "OnFinalizeFrame", "OnGameTick" }) harmony.Patch(AccessTools.Method(clicks, name), prefix: new HarmonyMethod(typeof(Hands), nameof(ClicksReachTheWorld)));
             harmony.Patch(AccessTools.Method("Vintagestory.Client.NoObf.SystemPlayerControl:SendServerPackets"), prefix: new HarmonyMethod(typeof(Hands), nameof(KeysReachThePlayer))); harmony.Patch(AccessTools.PropertyGetter(capi.Input.GetType(), "MouseGrabbed"), postfix: new HarmonyMethod(typeof(Hands), nameof(HoldsTheMouse)));
-            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : Sled((string)a[0] is "dogs" or "bags" or "wide", (string)a[0] == "wide", (string)a[0] == "bags")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
+            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : (string)a[0] == "size" ? Size() : Sled((string)a[0] is "dogs" or "bags" or "wide", (string)a[0] == "wide", (string)a[0] == "bags")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
         }
         public override void Dispose() { harmony?.UnpatchAll("sledhands"); me = null; }
         static void HoldsTheMouse(ref bool __result) { if (me?.run != null) __result = true; }
@@ -150,6 +150,28 @@ namespace SledHands
                 if (p.Y < ground - .25 && was >= ground - .25 && told++ < 3) { Log($"  IN THE GROUND. What came before:"); foreach (string l in last) Log($"    {l}"); }
                 was = p.Y;
             };
+        }
+
+        /// <summary>Nothing but pictures: a sled one bed wide and one two beds wide, a player and a wolf beside them, and the player at the bar. They show whether the size is right.</summary>
+        IEnumerable<double> Size()
+        {
+            Tidy(); yield return 2; int x0 = (int)Me.Pos.X, z0 = (int)Me.Pos.Z, y = 0; EntityAgent wolf = null; var ba = Yard.Sapi.World.BlockAccessor; IServerPlayer Player() => (IServerPlayer)Yard.Sapi.World.AllOnlinePlayers[0];
+            void Set(int x, int z, string part) => ba.SetBlock(Yard.Id("sledwerks:" + part + "-east"), new BlockPos(x0 + x, y, z0 + z, 0)); void Row(int x, int z, string half) { Set(x, z, "sledhandlebar-low" + half); Set(x + 1, z, "sledbed-iron-bed" + half); Set(x + 2, z, "sledbed-iron-bow" + half); }
+            void Empty() { for (int x = -3; x <= 8; x++) for (int z = -3; z <= 8; z++) ba.SetBlock(0, new BlockPos(x0 + x, y, z0 + z, 0)); }
+            // where the player and the wolf stand for a picture. The wolf has a mind of its own, so it is put there again right before
+            IEnumerable<double> Stand(double px, double pz, double wx, double wz) { foreach (var w in Server(() => { Player().Entity.TeleportToDouble(x0 + px, y + .05, z0 + pz); wolf.TeleportToDouble(x0 + wx, y + .05, z0 + wz); wolf.Pos.Yaw = GameMath.PIHALF; })) yield return w; yield return .7; }
+            foreach (var w in Server(() => { Clear(); y = ba.GetTerrainMapheightAt(new BlockPos(x0, 0, z0, 0)) + 1; Yard.Snow(x0 - 30, x0 + 30, y - 1, z0 - 30, z0 + 30); Give(); Row(0, 0, ""); Row(0, 4, "left"); Row(0, 5, "right"); wolf = Yard.Animal("game:wolf-eurasian-adult-male", new Vec3d(x0 + 1.5, y + .1, z0 + 3.1), 3, true); })) yield return w;
+            foreach (var w in Stand(1.2, 1.9, 1.5, 3.1)) yield return w; yield return 2; foreach (var w in Tap("cyclecamera")) yield return w;
+            void To(double dx, double dz) => Look(new Vec3d(Me.Pos.X + dx, Me.Pos.Y + Me.LocalEyePos.Y - .25 * (Math.Abs(dx) + Math.Abs(dz)), Me.Pos.Z + dz));
+            foreach (var w in Stand(1.2, 1.9, 1.5, 3.1)) yield return w; To(4, 0); foreach (var w in Shot("z0-between-both")) yield return w;
+            foreach (var (name, wide) in new[] { ("z1-one-bed-wide", false), ("z2-two-beds-wide", true) })
+            {
+                foreach (var w in Server(() => { Empty(); if (wide) { Row(0, 0, "left"); Row(0, 1, "right"); } else Row(0, 0, ""); })) yield return w; double mid = wide ? 1 : .5;
+                foreach (var w in Stand(3.9, mid, -1, mid)) yield return w; To(0, -4); foreach (var w in Shot(name)) yield return w;
+            }
+            // and on it: the bar and the footboards against somebody who really stands there
+            ISubGridBody sled = null; foreach (var w in Stand(-1.2, .5, -1, 2.6)) yield return w; foreach (var w in Server(() => Sleds.LaunchSled(Player(), new BlockPos(x0, y, z0, 0), out sled))) yield return w; yield return 1.5; foreach (var w in Server(() => { if (sled != null) Sleds.UseHandlebarAboard(Player(), sled, sled.GetBlockPositions().First(c => sled.GetBlockCode(c.X, c.Y, c.Z).Contains("handlebar-lowleft")).Copy(), false); wolf.TeleportToDouble(x0 + 1, y + .05, z0 - .8); })) yield return w; yield return 1;
+            Check("the wide sled is readied, and the player stands at its bar", sled?.BlockCount == 6 && Sleds.GetTeam(sled.Id)?.DriverUid == capi.World.Player.PlayerUID, $"{sled?.BlockCount} blocks, {sled?.Mass:0} kg"); To(4, 0); foreach (var w in Shot("z3-at-the-bar")) yield return w; To(1, -4); foreach (var w in Shot("z4-at-the-bar-from-the-side")) yield return w; foreach (var w in Tap("cyclecamera")) yield return w; foreach (var w in Tap("cyclecamera")) yield return w;
         }
 
         /// <summary>A sled from nothing but parts in the hand, four wolves with minds of their own, and a run over the snow.</summary>
