@@ -35,6 +35,7 @@ Vintage Story has no dogs. It has wolves, and that is how it started in real lif
 2. **Feed it from your hand.** Hold raw meat and right-click the pup. After the first mouthful it stops running from you. It is hungry again after half a day.
 3. **Five meals**, and it trusts people for good. A pup grows up in two weeks.
 4. **Grown up**, it does not hunt people, follows on a rope and takes the harness. Hit it, and it bites back, in harness too. In a dark barn it stays, where the game lets other animals vanish.
+5. **No sled right now?** A wolf in harness waits where it stands, so tie it to the next sled, or lead it home on a rope. Sneak + right-click with an empty hand takes the harness off, and it is back in your hand. A wolf of the first generations hunts people again without it, one raised by hand does not.
 
 Wolves bred to generation 2 take the harness too. The first generations still hunt people until they wear it, so be quick, or raise them by hand as well. Every generation up to the tenth pulls harder, lasts longer and obeys better, so a breeding line pays off for a long time.
 
