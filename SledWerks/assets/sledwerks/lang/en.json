@@ -27,6 +27,7 @@
  "harness-removed": "Sled harness removed.",
  "harness-already": "This animal is already wearing a harness.",
  "harness-young": "Too young to wear a harness.",
+ "harness-village": "This animal belongs to a village. It stays there.",
  "harness-wild-gen": "Too wild. A wolf takes the harness when it was raised by hand as a pup, or bred to generation {0}.",
  "harness-untamed": "This animal must be tamed before it will accept a harness.",
  "harness-ineligible": "This creature cannot wear a sled harness.",

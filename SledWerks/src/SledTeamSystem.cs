@@ -98,9 +98,15 @@ namespace SledWerks
 
         public SledAnimalSpec GetById(string id) => !string.IsNullOrEmpty(id) && byId.TryGetValue(id, out var s) ? s : null;
 
+        /// <summary>The mark that Kin and Craft puts on the wolves that guard a village. It names the village, and is empty on one that the village gave away.</summary>
+        public const string AttrVillage = "village:belongs";
+        /// <summary>Lives in a village, so it is nobody's to raise or to harness.</summary>
+        public static bool OfAVillage(Entity e) => !string.IsNullOrEmpty(e?.WatchedAttributes?.GetString(AttrVillage));
+
         /// <summary>The kind this pup will be when it is grown, if it is one that has to learn to trust people.</summary>
         public SledAnimalSpec Young(Entity e)
         {
+            if (OfAVillage(e)) return null;
             string path = e is EntityAgent { Alive: true } and not EntityPlayer ? e.Code?.Path?.ToLowerInvariant() : null;
             if (path == null || !(path.Contains("baby") || path.Contains("pup"))) return null;
             foreach (var kind in specs) if (kind.MinGeneration > 0) foreach (string prefix in kind.CodePrefixes) if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return kind;
@@ -113,6 +119,7 @@ namespace SledWerks
             failKey = "harness-ineligible";
             minGen = 0;
             if (e == null || !e.Alive || e is EntityPlayer || e is EntityItem || e.Code?.Path == null) return false;
+            if (OfAVillage(e)) { failKey = "harness-village"; return false; }
             string path = e.Code.Path.ToLowerInvariant();
             if (path.Contains("baby") || path.Contains("pup") || path.Contains("fawn") || path.Contains("calf") || path.Contains("foal") || path.Contains("chick"))
             {
@@ -207,6 +214,8 @@ namespace SledWerks
             /// <summary>How fresh and how well fed it is, to the last bit. The animal itself is told in steps of two percent: whatever is written there goes to every player near, each time.</summary>
             public double Stamina = 1.0, Satiety = 1.0;
             internal double HungerMul = 1.0;
+            /// <summary>What players were last told of the game's own hunger of this animal, or below zero before the first look.</summary>
+            internal double ToldHunger = -1;
             public int GangRow = -1;
             public int GangSide;
             public int Generation;
@@ -1342,6 +1351,8 @@ namespace SledWerks
                     LastSyncedSatiety = satVal,
                     Stamina = was != null && was.LastSyncedStamina == stamVal ? was.Stamina : stamVal,
                     Satiety = was != null && was.LastSyncedSatiety == satVal ? was.Satiety : satVal,
+                    HungerMul = was?.HungerMul ?? 1.0,
+                    ToldHunger = was?.ToldHunger ?? -1,
                     GangRow = gRow,
                     GangSide = gSide,
                     Generation = ent.WatchedAttributes.GetInt("generation", 0)
@@ -1444,14 +1455,15 @@ namespace SledWerks
                 if (cur >= 0 && max > 1f)
                 {
                     sat = cur / max;
+                    if (link.ToldHunger < 0) link.ToldHunger = sat;
                     if (dt > 0 && cur > max * 0.05f)
                     {
                         float nextCur = Math.Max(0f, cur - (float)(0.8 * dt));
                         ht.SetFloat("currentsaturation", nextCur);
                         double nextSat = nextCur / max;
-                        if (Math.Abs(nextSat - link.LastSyncedSatiety) >= 0.02 || nextSat <= 0.051)
+                        if (Math.Abs(nextSat - link.ToldHunger) >= 0.02 || nextSat <= 0.051 && link.ToldHunger > 0.051)
                         {
-                            link.LastSyncedSatiety = nextSat;
+                            link.ToldHunger = nextSat;
                             ent.WatchedAttributes.MarkPathDirty("hunger");
                         }
                     }
