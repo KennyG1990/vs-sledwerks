@@ -962,7 +962,7 @@ namespace SledRobot
         {
             ClearWorld();
             var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 24, x1 = sp.X + 232, z0 = sp.Z + 16, z1 = sp.Z + 72;
-            foreach (var w in EnsureChunks(x0, x1, 10, z0, z1)) yield return w;
+            foreach (var w in EnsureChunks(x0, x1, 10, z0, z1 + 32)) yield return w;
             int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0))); BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); yield return 0.15;
             var names = new[] { "a coil of ten blocks", "an old towline", "a rope of three and a half blocks" }; var crews = names.Select((h, n) => Team(h, x0 + 10, ty, z0 + 8 + n * 18, 5, pairs: 2, old: n == 1)).ToArray(); var cell = new BlockPos(0, 2, 1, 0);
             var men = names.Select((h, n) => Person("musher-" + n, 995260 + n)).ToArray(); void Stand() { for (int n = 0; n < 3; n++) men[n].Body.Pos.SetPos(crews[n].Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); }
@@ -993,17 +993,17 @@ namespace SledRobot
             foreach (var g in men) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); foreach (var c in crews) Despawn(c.Wolves); ClearWorld(); yield return 0.2;
 
             // a full circle at speed with eight: the leaders swing round far beside the bow, and that is no falling behind
-            BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); var big = Team("circle", x0 + 10, ty, z0 + 13, 5, pairs: 4, cargo: true); var one = men[0]; void On() => one.Body.Pos.SetPos(big.Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); yield return .3; On(); sleds.UseHandlebarAboard(one.Player, big.Sled, cell, false); for (int k = 0; k < 3; k++) sleds.HandleInput(one.Player, new SledInputPacket { PaceStep = 1 });
+            BuildPad(x0, x0 + 120, ty, z0, z1 + 32, "game:snowblock"); var big = Team("circle", x0 + 50, ty, z0 + 13, 5, pairs: 4, cargo: true); var one = men[0]; void On() => one.Body.Pos.SetPos(big.Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); yield return .3; On(); sleds.UseHandlebarAboard(one.Player, big.Sled, cell, false); for (int k = 0; k < 3; k++) sleds.HandleInput(one.Player, new SledInputPacket { PaceStep = 1 });
             for (int i = 0; i < 200 && Along(big.Sled) < 7; i++) { On(); yield return 0.05; }
-            double into = Along(big.Sled), turned = 0, was8 = big.Team.HeadingRad, slowestRun = 99, near8 = 99, secs = 0; int foot = 0, lines = 0, n8 = 0, quiet = 99; long ms = sapi.World.ElapsedMilliseconds; sleds.HandleInput(one.Player, new SledInputPacket { SteerDir = -1 });
+            double into = Along(big.Sled), turned = 0, z8 = big.Sled.Position.Z, wide8 = 0, was8 = big.Team.HeadingRad, slowestRun = 99, near8 = 99, secs = 0; int foot = 0, lines = 0, n8 = 0, quiet = 99; long ms = sapi.World.ElapsedMilliseconds; sleds.HandleInput(one.Player, new SledInputPacket { SteerDir = -1 });
             for (int i = 0; i < 600 && Math.Abs(turned) < Math.PI * 2; i++)
             {
                 On(); yield return 0.05; double tick = (sapi.World.ElapsedMilliseconds - ms) / 1000.0; ms = sapi.World.ElapsedMilliseconds; quiet = tick > .15 ? 0 : quiet + 1; secs += tick; n8++;
-                turned += GameMath.AngleRadDistance((float)was8, (float)big.Team.HeadingRad); was8 = big.Team.HeadingRad; var v3 = big.Sled.LinearVelocity; slowestRun = Math.Min(slowestRun, Math.Sqrt(v3.X * v3.X + v3.Z * v3.Z)); if (big.Team.FootN > 0) foot++; if (big.Team.LiningOut) lines++;
+                turned += GameMath.AngleRadDistance((float)was8, (float)big.Team.HeadingRad); was8 = big.Team.HeadingRad; var v3 = big.Sled.LinearVelocity; slowestRun = Math.Min(slowestRun, Math.Sqrt(v3.X * v3.X + v3.Z * v3.Z)); wide8 = Math.Max(wide8, Math.Abs(big.Sled.Position.Z - z8)); if (big.Team.FootN > 0) foot++; if (big.Team.LiningOut) lines++;
                 if (quiet >= 20) foreach (var q in big.Wolves) { var at = big.Sled.WorldToLocal(q.Pos.XYZ); if (at.Z > 0 && at.Z < 3) near8 = Math.Min(near8, at.X - 3); }
                 if (i % 20 == 0) Trace(big.Sled, big.Wolves, $"circle {turned * GameMath.RAD2DEG:0} deg");
             }
-            Check("a full circle at speed with eight: nobody counts as fallen behind, and nobody drags a foot", into > 6.5 && Math.Abs(turned) >= Math.PI * 2 && secs < 18 && slowestRun > 3.5 && lines <= n8 / 20 && foot <= n8 / 20 && near8 > 0.3 && big.Team.Traces.Count == 8 && big.Wolves.All(q => Hale(q) > 14.9), $"from {into:0.0} blocks/s, round in {secs:0.0} s, {slowestRun:0.0} at the lowest, waiting for one {lines} of {n8} ticks, a foot down {foot}, nearest wolf {near8:0.0} before the bow");
+            Check("a full circle at speed with eight: nobody counts as fallen behind, and nobody drags a foot", into > 6.5 && Math.Abs(turned) >= Math.PI * 2 && secs < 18 && wide8 < 40 && slowestRun > 3.5 && lines <= n8 / 20 && foot <= n8 / 20 && near8 > 0.3 && big.Team.Traces.Count == 8 && big.Wolves.All(q => Hale(q) > 14.9), $"from {into:0.0} blocks/s, round in {secs:0.0} s, {wide8:0} blocks across, {slowestRun:0.0} at the lowest, waiting for one {lines} of {n8} ticks, a foot down {foot}, nearest wolf {near8:0.0} before the bow");
             sleds.HandleInput(one.Player, new SledInputPacket { LetGo = true }); Despawn(big.Wolves); ClearWorld(); yield return 0.2;
         }
 

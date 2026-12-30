@@ -1713,7 +1713,7 @@ namespace SledWerks
                 double maxOmega = (vTurn / Math.Max(1.8, effTurnRadius)) * obey;
                 // The leaders have the longest way round. The heading waits for them, else they end up beside the sled in a long turn.
                 double lag = -team.SteerDir * WrapRad(team.HeadingRad - Math.Atan2(leadZ - bowKnot.Z, leadX - bowKnot.X));
-                maxOmega *= GameMath.Clamp((1.0 - lag) / 0.4, 0.0, 1.0);
+                maxOmega *= GameMath.Clamp((1.2 - lag) / 0.5, 0.0, 1.0);
                 double cand = WrapRad(team.HeadingRad - team.SteerDir * maxOmega * dt);
                 if (IsPathTooNarrow(ba, leadX, leadY, leadZ, cand, needWidth) && !IsPathTooNarrow(ba, leadX, leadY, leadZ, team.HeadingRad, needWidth))
                     team.BlockedGap = true;
@@ -1847,7 +1847,8 @@ namespace SledWerks
                 double refX = link.GangRow >= 0 ? pBody.X : body.Position.X;
                 double refZ = link.GangRow >= 0 ? pBody.Z : body.Position.Z;
                 double curLat = (animX - refX) * perpX + (animZ - refZ) * perpZ;
-                double latV = GameMath.Clamp((laneOffset - curLat) * (link.GangRow >= 0 ? 2.2 : 1.4), -1.8, 1.8);
+                double swing = team.SteerDir != 0 && vBodyAlong > 1.0 ? 1.8 + Math.Min(1.8, Math.Max(0, link.GangRow) * 0.6) : 1.8;          // in a turn those in front have the longer way round
+                double latV = GameMath.Clamp((laneOffset - curLat) * (link.GangRow >= 0 ? 2.2 : 1.4), -swing, swing);
 
                 gapProbe.Set((int)Math.Floor(animX), Math.Max(1, (int)Math.Floor(animY - 0.1)), (int)Math.Floor(animZ));
                 double surfWalk = GameMath.Clamp(ba.GetBlock(gapProbe)?.WalkSpeedMultiplier ?? 1.0, 0.5, 2.0);
