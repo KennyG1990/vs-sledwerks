@@ -197,7 +197,7 @@ namespace SledWerks
         public override Cuboidf[] GetSelectionBoxes(IBlockAccessor ba, BlockPos pos)
         {
             var own = base.GetSelectionBoxes(ba, pos); if (own is not { Length: 1 } || ba.GetBlock(pos.UpCopy()) is not BlockSledBag { Big: true, CollisionBoxes: { Length: > 0 } low }) return own;
-            return withBag ??= new[] { own[0], new Cuboidf(low[0].X1, own[0].Y2 - .1f, low[0].Z1, low[0].X2, 1, low[0].Z2) };
+            return withBag ??= new[] { own[0], new Cuboidf(low.Min(b => b.X1), own[0].Y2 - .1f, low.Min(b => b.Z1), low.Max(b => b.X2), 1, low.Max(b => b.Z2)) };          // with the roll behind it
         }
         static bool MeansTheBag(BlockSelection sel, BlockPos pos) => sel is { SelectionBoxIndex: 1 } && pos.Equals(sel.Position);
 

@@ -366,7 +366,7 @@ namespace SledRobot
             {
                 var c = Cell(b, "sledwerks:sledbag-back"); RopeEnd On(double up, double z, BlockPos cell) { var e = RopeEnd.ToBody(b.Id, new Vec3d(c.X + .5, c.Y + up, c.Z + z), cell); e.KnotFactor = .65; return e; }
                 var r = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-" + kind, Texture = "ropewerks:rope/" + kind, Thickness = .07, KgPerBlock = .3, Breaks = tons * 9810, Stretch = .08, Grip = RopeGrip.Rope }, On(-.62, .02, c.DownCopy()), On(-.62, .98, c.DownCopy()), 6, 10);
-                foreach (double z in new[] { .16, .84 }) atlas.AddRopeGuide(r.Id, new RopeGuide { At = On(.32, z, c), Friction = .25 }); atlas.SetRopeLength(r.Id, 2.6, 10); return r;
+                foreach (double z in new[] { .13, .87 }) atlas.AddRopeGuide(r.Id, new RopeGuide { At = On(.06, z, c), Friction = .25 }); atlas.SetRopeLength(r.Id, 2.15, 10); return r;
             }
 
             var one = Build(oz, true, false, false); var bare = Build(oz + 8, false, false, false); yield return 1; Check("a side bag goes along with the sled", one != null && one.BlockCount == 4 && On(one).Kg > 0, $"{one?.BlockCount} blocks, the bag {On(one).Kg:0.0} kg"); if (one == null) yield break;
@@ -1544,7 +1544,7 @@ namespace SledRobot
             {
                 foreach (var c in loaded.GetBlockPositions().Where(c => loaded.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag")).ToList()) { var box = ba.GetBlockEntity(atlas.LivePos(loaded.Id, c.X, c.Y, c.Z)) as BlockEntityContainer; box.Inventory[0].Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:ingot-iron")), c.Y > 0 ? 16 : 6); box.Inventory[0].MarkDirty(); box.MarkDirty(true); }
                 var on = loaded.GetBlockPositions().First(c => loaded.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:sledbag-back")).Copy(); RopeEnd At(double up, double z, BlockPos cell) { var e = RopeEnd.ToBody(loaded.Id, new Vec3d(on.X + .5, on.Y + up, on.Z + z), cell); e.KnotFactor = .65; return e; }
-                var over = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-flax", Texture = "ropewerks:rope/flax", Thickness = .07, KgPerBlock = .35, Breaks = 39240, Stretch = .08, Grip = RopeGrip.Rope }, At(-.62, .02, on.DownCopy()), At(-.62, .98, on.DownCopy()), 6, 10); foreach (double z in new[] { .16, .84 }) atlas.AddRopeGuide(over.Id, new RopeGuide { At = At(.32, z, on), Friction = .25 }); atlas.SetRopeLength(over.Id, 2.6, 10); yield return 1.5;
+                var over = atlas.AddRope(new RopeSpec { Kind = "ropewerks:coil-flax", Texture = "ropewerks:rope/flax", Thickness = .07, KgPerBlock = .35, Breaks = 39240, Stretch = .08, Grip = RopeGrip.Rope }, At(-.62, .02, on.DownCopy()), At(-.62, .98, on.DownCopy()), 6, 10); foreach (double z in new[] { .13, .87 }) atlas.AddRopeGuide(over.Id, new RopeGuide { At = At(.06, z, on), Friction = .25 }); atlas.SetRopeLength(over.Id, 2.15, 10); yield return 1.5;
                 loaded.SetTag("sld.bags", FormattableString.Invariant($"{loaded.Mass:R}")); Check("a loaded sled with a rope over its bag is there to be saved", sleds.BagsOf(loaded.Id).Count() == 2 && sleds.BagsOf(loaded.Id).Sum(b => b.Straps) == 1, $"{sleds.BagsOf(loaded.Id).Count()} bags, {sleds.BagsOf(loaded.Id).Sum(b => b.Straps)} strap, {loaded.Mass:0} kg");
             }
             else Check("a loaded sled with a rope over its bag is there to be saved", false, "no sled");
