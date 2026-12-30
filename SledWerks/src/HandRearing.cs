@@ -17,7 +17,7 @@ namespace SledWerks
     /// </summary>
     public sealed class HandRearing : ModSystem
     {
-        public const string AttrMeals = "sledwerksMeals", AttrNextMeal = "sledwerksNextMeal", AttrTrusts = "sledwerksTrusts";
+        public const string AttrMeals = "sledwerksMeals", AttrNextMeal = "sledwerksNextMeal", AttrTrusts = "sledwerksTrusts", AttrStays = "sledwerksStays";
         static Harmony harmony; static int users;
 
         /// <summary>Has eaten from a hand at least once, so it no longer runs from people.</summary>
@@ -63,10 +63,15 @@ namespace SledWerks
         }
 
         /// <summary>The game lets an animal vanish that stands in the dark for five minutes with nobody near. One that has eaten from a hand or wears our harness stays, and so does what it has learned.</summary>
-        internal static void Keep(Entity e) { e.Attributes.SetInt("minsecondsToDespawn", int.MaxValue); if (e.GetBehavior<EntityBehaviorDespawn>() is { } dark) dark.DespawnSeconds = int.MaxValue; }
+        internal static void Keep(Entity e)
+        {
+            e.WatchedAttributes.SetBool(AttrStays, true); e.Attributes.SetInt("minsecondsToDespawn", int.MaxValue);
+            // A wolf that is just growing up is not in the world yet and has no behaviours to ask for. It reads the number by itself when it comes in.
+            if (e.Properties != null && e.GetBehavior<EntityBehaviorDespawn>() is { } dark) dark.DespawnSeconds = int.MaxValue;
+        }
         /// <summary>The same for animals from a world of an older version.</summary>
-        internal static void KeepLoaded(Entity e) { if (e is EntityAgent && LeavesPeopleAlone(e) && e.Attributes.GetInt("minsecondsToDespawn") != int.MaxValue) Keep(e); }
-        static bool NeedsLight(EntityBehavior __instance) => !LeavesPeopleAlone(__instance.entity);
+        internal static void KeepLoaded(Entity e) { if (e is EntityAgent && LeavesPeopleAlone(e) && !e.WatchedAttributes.GetBool(AttrStays)) Keep(e); }
+        static bool NeedsLight(EntityBehavior __instance) => !__instance.entity.WatchedAttributes.GetBool(AttrStays);
         /// <summary>In harness it stands and waits for its place in the team. It looks about, comes along on a rope, gets out of water and bites back, but it neither strolls off nor hunts.</summary>
         static void WaitsInHarness(object __0, Entity ___entity, ref bool __result)
         {
