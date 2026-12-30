@@ -1,0 +1,1 @@
+{ "type": "code", "modid": "sledhands", "name": "Sled Hands", "version": "0.0.1", "authors": ["Moshine"], "description": "Test only: a player who builds, hitches and drives a sled with keys and mouse.", "side": "Universal", "dependencies": { "game": "1.22.8", "sledwerks": "" } }

@@ -1,6 +1,6 @@
 """Disposable dedicated-server test runner for SledWerks and Layer-0 atlasRunner contacts.
 Never touches player saves, never uses vs-live, and never bundles SledRobot into release ZIPs."""
-import argparse, hashlib, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time, zipfile
+import argparse, ctypes, hashlib, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -8,7 +8,8 @@ GAME = Path(os.environ.get("VINTAGE_STORY") or Path(os.environ["APPDATA"]) / "Vi
 DIST = REPO / "run/dist"
 OBJ = REPO / "run/build/obj"
 OUT = REPO / "run/build/out"
-RUN = REPO / "run/test"
+RUN = REPO / "run/test"          # what stays: the robot, and the logs of parts that failed
+NOW = None                       # what this run makes: worlds, unpacked mods, what the compiler lays aside. It goes when the run ends, however it ends
 
 GAME_REFS = [
     GAME / "VintagestoryAPI.dll",
@@ -16,6 +17,7 @@ GAME_REFS = [
     GAME / "Lib/protobuf-net.dll",
     GAME / "Lib/cairo-sharp.dll",
     GAME / "Mods/VSSurvivalMod.dll",
+    GAME / "Mods/VSEssentials.dll",
 ]
 
 
@@ -41,6 +43,7 @@ def build_all():
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="{src}\\**\\*.cs" />
@@ -71,8 +74,7 @@ def free_port() -> int:
 
 
 def make_server_dir(prefix: str, mod_zips):
-    RUN.mkdir(parents=True, exist_ok=True)
-    data = Path(tempfile.mkdtemp(prefix=prefix + "-", dir=RUN))
+    data = Path(tempfile.mkdtemp(prefix=prefix + "-", dir=NOW))
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("VSLIVE_") and k.upper() not in ("DOTNET_STARTUP_HOOKS", "DOTNET_MODIFIABLE_ASSEMBLIES")}
     env["SLED_TEST_MODE"] = "1"
@@ -89,6 +91,18 @@ def make_server_dir(prefix: str, mod_zips):
     for z in mod_zips:
         shutil.copyfile(z, data / "Mods" / z.name)
     return data, port, env, cmd, opt
+
+
+MOST_MEMORY = 6 << 30
+
+
+def memory_in_use(proc) -> int:
+    """What a program has asked Windows for, in bytes."""
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", ctypes.c_uint32), ("faults", ctypes.c_uint32)] + [(n, ctypes.c_size_t) for n in ("peak_set", "set", "peak_paged", "paged", "peak_nonpaged", "nonpaged", "private", "peak_private")]
+    c = Counters(cb=ctypes.sizeof(Counters))
+    ok = ctypes.windll.kernel32.K32GetProcessMemoryInfo(ctypes.c_void_p(int(proc._handle)), ctypes.byref(c), c.cb)
+    return c.private if ok else 0
 
 
 def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, timeout: int = 180):
@@ -114,18 +128,28 @@ def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, tim
                     return True
                 if "[Fatal]" in txt:
                     return False
-                time.sleep(0.25)
+                # A server that runs away would take the memory of the whole computer long before its time is up.
+                if (much := memory_in_use(proc)) > MOST_MEMORY:
+                    print(f"STOPPED the server has {much / (1 << 30):.1f} GB and does not stop growing", flush=True)
+                    proc.kill()
+                    proc.wait()
+                    return False
+                time.sleep(0.5)
             return False
 
         booted = False
         finished = False
         try:
-            booted = wait_for("Dedicated Server now running", 90)
+            booted = wait_for("Dedicated Server now running", 240)
             if booted:
                 for c in commands:
                     send(c)
                     time.sleep(0.2)
-                finished = wait_for(done_token, timeout)
+                    # one part after the other on the same server
+                    if c.startswith("/sledtest ") and not wait_for(f"[sledtest] DONE {c.split()[1]} ", timeout):
+                        break
+                else:
+                    finished = wait_for(done_token, timeout)
         finally:
             if proc.poll() is None:
                 send("/stop")
@@ -138,23 +162,42 @@ def boot_and_run(data: Path, port: int, cmd, opt, commands, done_token: str, tim
     return booted, finished, proc.returncode, txt
 
 
-def run_robot_mode(mode: str, robot_zip: Path, extra_zips=(), data_override=None, timeout=260):
+def keep_logs(data: Path, part: str):
+    """The logs of a part that failed are looked at later, so they stay when everything else goes."""
+    to = RUN / f"failed-{part}-{time.strftime('%m%d-%H%M%S')}"
+    if (data / "Logs").is_dir():
+        shutil.copytree(data / "Logs", to, dirs_exist_ok=True)
+        print(f"LOGS {to.relative_to(REPO).as_posix()}", flush=True)
+
+
+def run_robot_mode(modes, robot_zip: Path, extra_zips=(), data_override=None, timeout=260):
+    """One part, or several one after the other on one server: a start of the server takes longer than most parts."""
+    modes = [modes] if isinstance(modes, str) else list(modes)
+    mode = modes[0]
     mods = [DIST / "atlasphysics.zip", DIST / "ropewerks.zip", DIST / "sledwerks.zip", robot_zip, *extra_zips]
     if data_override is None:
         data, port, env, cmd, opt = make_server_dir(mode, mods)
     else:
         data, port, env, cmd, opt = data_override
     t0 = time.monotonic()
-    booted, finished, rc, txt = boot_and_run(data, port, cmd, opt, ["/weather setprecip -1", "/weather acp 0", "/weather setw still", f"/sledtest {mode}"], f"[sledtest] DONE {mode}", timeout)
+    booted, finished, rc, txt = boot_and_run(data, port, cmd, opt, [f"/sledtest {m}" for m in modes], f"[sledtest] DONE {modes[-1]} ", timeout)
     dt = time.monotonic() - t0
-    print(f"=== {mode} {dt:.0f}s (boot={booted} done={finished} rc={rc}) ===", flush=True)
+    print(f"=== {' '.join(modes)} {dt:.0f}s (boot={booted} done={finished} rc={rc}) ===", flush=True)
     for line in txt.splitlines():
         if re.search(r"\[sledtest\]|\[(?:Fatal|Error)\]|Exception", line, re.I):
             print(line[:480], flush=True)
+    # what the mod itself notes while it works: bags that slip, animals that leave a team
+    debug = data / "Logs/server-debug.log"
+    for line in (debug.read_text("utf-8-sig", "replace").splitlines() if debug.is_file() else ()):
+        if "[SledWerks]" in line:
+            print(line[:300], flush=True)
     passes = len(re.findall(r"\[sledtest\] PASS ", txt))
     fails = len(re.findall(r"\[sledtest\] FAIL ", txt))
     mod_errs = [l for l in txt.splitlines() if re.search(r"\[(Fatal|Error)\]", l) and any(m in l.lower() for m in ("sledwerks", "atlasphysics", "ropewerks", "sledrobot"))]
-    ok = booted and finished and rc == 0 and passes > 0 and fails == 0 and not mod_errs
+    counted = all(re.search(rf"\[sledtest\] DONE {m} pass=[1-9]", txt) for m in modes)
+    ok = booted and finished and rc == 0 and counted and fails == 0 and not mod_errs
+    if not ok:
+        keep_logs(data, mode)
     return ok, passes, fails, (data, port, env, cmd, opt)
 
 
@@ -174,11 +217,11 @@ def run_standalone():
     data, port, env, cmd, opt = make_server_dir("standalone", mods)
     cmds = [
         "/atlas selftest",
-        "/setblock sledwerks:sledrunner-wood-east =512000 10 =512000",
-        "/setblock sledwerks:sledrunner-bone-east =512001 10 =512000",
-        "/setblock sledwerks:sledrunner-iron-east =512002 10 =512000",
-        "/setblock sledwerks:sleddeck-east =512003 10 =512000",
-        "/setblock sledwerks:sledhandlebar-east =512004 10 =512000",
+        "/setblock sledwerks:sledbed-wood-bow-east =512000 10 =512000",
+        "/setblock sledwerks:sledbed-bone-bowleft-east =512001 10 =512000",
+        "/setblock sledwerks:sledbed-iron-bedright-east =512002 10 =512000",
+        "/setblock sledwerks:sledhandlebar-lowleft-east =512003 10 =512000",
+        "/setblock sledwerks:sledrunner-iron-east =512004 10 =512000",
         "/time",
     ]
     b1, d1, rc1, log1 = boot_and_run(data, port, cmd, opt, cmds, "Handling Console Command /time", 90)
@@ -208,7 +251,7 @@ def run_standalone():
     print(f"[sledtest] {'PASS' if reopen_ok else 'FAIL'} modded .vcdbs integrity_check & clean reopen: db={db_ok}, reopenBoot={b1b}, rc={rc1b}, errs={len(reopen_errs)}", flush=True)
 
     # Vanilla uninstall remap test (remove all mods, boot vanilla server on copy)
-    van_data = Path(tempfile.mkdtemp(prefix="vanilla-remap-", dir=RUN))
+    van_data = Path(tempfile.mkdtemp(prefix="vanilla-remap-", dir=NOW))
     shutil.copytree(data / "Saves", van_data / "Saves")
     shutil.copyfile(data / "serverconfig.json", van_data / "serverconfig.json")
     (van_data / "Mods").mkdir(exist_ok=True)
@@ -226,26 +269,60 @@ def run_standalone():
     van_ok = b2 and d2 and rc2 == 0 and "[Fatal]" not in log2 and van_db_ok
     print(f"[sledtest] {'PASS' if van_ok else 'FAIL'} vanilla uninstall remap boots save cleanly with zero crashes & intact .vcdbs: boot={b2}, rc={rc2}, db={van_db_ok}", flush=True)
 
+    ok_all = hygiene_ok and boot_ok and selftest_ok and reopen_ok and van_ok
+    if not ok_all:
+        keep_logs(data, "standalone")
+        keep_logs(van_data, "vanilla")
     shutil.rmtree(data, ignore_errors=True)
     shutil.rmtree(van_data, ignore_errors=True)
-    ok_all = hygiene_ok and boot_ok and selftest_ok and reopen_ok and van_ok
     return ok_all, sum(1 for x in (hygiene_ok, boot_ok, selftest_ok, reopen_ok, van_ok) if x), sum(1 for x in (hygiene_ok, boot_ok, selftest_ok, reopen_ok, van_ok) if not x)
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "mvp", "team", "restart", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "shape", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "cases", "ten", "restart", "oldworld", "standalone", "interop", "all"])
+    p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
+    p.add_argument("--old", help="for oldworld: a folder with atlasphysics.zip, ropewerks.zip, sledwerks.zip and SledRobot.zip of an older version")
     args = p.parse_args()
-    modes = ["runner", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    if "oldworld" in args.modes and not args.old:
+        p.error("oldworld needs --old FOLDER")
+    modes = ["runner", "small", "shape", "bags", "mvp", "team", "cases", "ten", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    parts = []
+    for m in modes:
+        parts += ["habits", "stops", "stumbles", "behind", "turns", "teamrun"] if m == "team" else [m]
+    plain = [m for m in parts if m not in ("restart", "oldworld", "standalone", "interop")]
+    modes = [m for m in parts if m not in plain]
 
     robot_zip = build_all()
     total_pass, total_fail = 0, 0
     overall = True
 
+    for group in ([[m] for m in plain] if args.apart else [plain] if plain else []):
+        ok, ps, fl, srv = run_robot_mode(group, robot_zip)
+        shutil.rmtree(srv[0], ignore_errors=True)
+        total_pass += ps
+        total_fail += fl
+        overall &= ok
+
     for m in modes:
         if m == "restart":
             ok1, p1, f1, srv = run_robot_mode("restart_a", robot_zip)
             ok2, p2, f2, _ = run_robot_mode("restart_b", robot_zip, data_override=srv)
+            shutil.rmtree(srv[0], ignore_errors=True)
+            total_pass += p1 + p2
+            total_fail += f1 + f2
+            overall &= ok1 and ok2
+        elif m == "oldworld":
+            # the old version makes the world and saves it, then its mods go and today's open it
+            names = ("atlasphysics.zip", "ropewerks.zip", "sledwerks.zip", "SledRobot.zip")
+            srv = make_server_dir("oldworld", [Path(args.old) / n for n in names])
+            ok1, p1, f1, _ = run_robot_mode("restart_a", robot_zip, data_override=srv)
+            for n in names:
+                (srv[0] / "Mods" / n).unlink()
+            for z in (DIST / names[0], DIST / names[1], DIST / names[2], robot_zip):
+                shutil.copyfile(z, srv[0] / "Mods" / z.name)
+            shutil.rmtree(srv[0] / "Cache", ignore_errors=True)          # what the old version was unpacked to
+            ok2, p2, f2, _ = run_robot_mode("oldworld", robot_zip, data_override=srv)
             shutil.rmtree(srv[0], ignore_errors=True)
             total_pass += p1 + p2
             total_fail += f1 + f2
@@ -256,7 +333,7 @@ def main():
             total_fail += fl
             overall &= ok
         elif m == "interop":
-            hh_root = REPO.parent / "vs-horizons-hulls/HorizonsHulls"
+            hh_root = Path(os.environ.get("HORIZONS_HULLS") or REPO.parent / "vs-horizons-hulls") / "HorizonsHulls"
             if not hh_root.exists():
                 print(f"MISSING {hh_root} for interop test", file=sys.stderr)
                 sys.exit(1)
@@ -278,6 +355,7 @@ def main():
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="{hh_root / 'src'}\\**\\*.cs" />
@@ -304,12 +382,6 @@ def main():
             total_pass += ps
             total_fail += fl
             overall &= ok
-        else:
-            ok, ps, fl, srv = run_robot_mode(m, robot_zip)
-            shutil.rmtree(srv[0], ignore_errors=True)
-            total_pass += ps
-            total_fail += fl
-            overall &= ok
 
     print(f"=== SLED_PASS={total_pass} SLED_FAIL={total_fail} OK={overall} ===", flush=True)
     if not overall or total_fail != 0:
@@ -317,4 +389,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    (REPO / "run/tmp").mkdir(parents=True, exist_ok=True)
+    NOW = Path(tempfile.mkdtemp(prefix="test-", dir=REPO / "run/tmp"))
+    os.environ["TEMP"] = os.environ["TMP"] = os.environ["SLED_RUN_TEMP"] = str(NOW)
+    try:
+        main()
+    finally:
+        made = sum(1 for f in NOW.rglob("*") if f.is_file())
+        shutil.rmtree(NOW, ignore_errors=True)
+        print(f"TIDY {made} files of this run were still there, left over now: {sum(1 for f in NOW.rglob('*') if f.is_file()) if NOW.exists() else 0}", flush=True)

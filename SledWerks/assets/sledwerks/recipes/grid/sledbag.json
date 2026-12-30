@@ -1,0 +1,56 @@
+[
+  {
+    "ingredientPattern": "TLT,_C_",
+    "width": 3,
+    "height": 2,
+    "ingredients": {
+      "T": {
+        "type": "item",
+        "code": "game:flaxtwine",
+        "quantity": 2
+      },
+      "L": {
+        "type": "item",
+        "code": "game:leather-normal-*",
+        "quantity": 1
+      },
+      "C": {
+        "type": "block",
+        "code": "game:linen-normal-down",
+        "quantity": 1
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "sledbag-side-lying-north",
+      "quantity": 1
+    }
+  },
+  {
+    "ingredientPattern": "TLT,CLC,CCC",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "T": {
+        "type": "item",
+        "code": "game:flaxtwine",
+        "quantity": 2
+      },
+      "L": {
+        "type": "item",
+        "code": "game:leather-normal-*",
+        "quantity": 1
+      },
+      "C": {
+        "type": "block",
+        "code": "game:linen-normal-down",
+        "quantity": 1
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "sledbag-back-lying-north",
+      "quantity": 1
+    }
+  }
+]
