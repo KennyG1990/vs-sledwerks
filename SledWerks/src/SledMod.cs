@@ -7,6 +7,7 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Config;
 using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
 using Vintagestory.API.Server;
 
 namespace SledWerks
@@ -56,6 +57,7 @@ namespace SledWerks
         {
             api.RegisterBlockClass("SledWerks.SledRunner", typeof(BlockSledRunner));
             api.RegisterBlockClass("SledWerks.SledDeck", typeof(BlockSledDeck));
+            api.RegisterBlockClass("SledWerks.SledBed", typeof(BlockSledBed));
             api.RegisterBlockClass("SledWerks.SledHandlebar", typeof(BlockSledHandlebar));
             api.RegisterItemClass("SledWerks.SledHarness", typeof(ItemSledHarness));
             api.RegisterItemClass("SledWerks.Gangline", typeof(ItemGangline));
@@ -188,6 +190,67 @@ namespace SledWerks
     }
 
     /// <summary>
+    /// The small sled in one block: two runners, a low bed and rails, with room for eight stacks
+    /// (<c>sledwerks:sledbed-{wood|bone|iron}-{bed|bow}-{north|east|south|west}</c>). Beds stand one behind the other, and the first one grows the bow by itself.
+    /// </summary>
+    public sealed class BlockSledBed : Block
+    {
+        public BlockFacing Side => BlockFacing.FromCode(Variant["side"]) ?? BlockFacing.NORTH;
+
+        /// <summary>The way the sled beside this place points, if one stands there in line with it. Otherwise the way the player looks.</summary>
+        public static BlockFacing InLine(IWorldAccessor world, IPlayer by, BlockPos at)
+        {
+            foreach (var f in BlockFacing.HORIZONTALS)
+                if (world.BlockAccessor.GetBlock(at.AddCopy(f)) is BlockSledBed bed && (bed.Side == f || bed.Side == f.Opposite)) return bed.Side;
+            return SledModSystem.FacingFromLook(by?.Entity);
+        }
+
+        public override bool TryPlaceBlock(IWorldAccessor world, IPlayer by, ItemStack stack, BlockSelection sel, ref string failure)
+        {
+            if (!CanPlaceBlock(world, by, sel, ref failure)) return false;
+            if (world.GetBlock(CodeWithVariants(new[] { "part", "side" }, new[] { "bow", InLine(world, by, sel.Position).Code })) is not { } b) { failure = "__ignore__"; return false; }
+            world.BlockAccessor.SetBlock(b.Id, sel.Position, stack);
+            (world.BlockAccessor.GetBlock(sel.Position) as BlockSledBed)?.TakeShape(world, sel.Position);
+            return true;
+        }
+
+        public override void OnNeighbourBlockChange(IWorldAccessor world, BlockPos pos, BlockPos neibpos)
+        {
+            base.OnNeighbourBlockChange(world, pos, neibpos);
+            TakeShape(world, pos);
+        }
+
+        /// <summary>Only the foremost one carries the bow.</summary>
+        void TakeShape(IWorldAccessor world, BlockPos pos)
+        {
+            string part = world.BlockAccessor.GetBlock(pos.AddCopy(Side)) is BlockSledBed ahead && ahead.Side == Side ? "bed" : "bow";
+            if (Variant["part"] == part || world.GetBlock(CodeWithVariant("part", part)) is not { } b) return;
+            world.BlockAccessor.ExchangeBlock(b.Id, pos);
+        }
+
+        public override bool OnBlockInteractStart(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel)
+        {
+            // Rope, harness and snow hook are meant for the sled itself, not for what lies in it.
+            string held = byPlayer?.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Collectible?.Code?.Domain;
+            if (held is "ropewerks" or "sledwerks") return false;
+            if (blockSel?.Position == null || !world.Claims.TryAccess(byPlayer, blockSel.Position, EnumBlockAccessFlags.Use)) return false;
+            return world.BlockAccessor.GetBlockEntity(blockSel.Position) is BlockEntityOpenableContainer box && box.OnPlayerRightClick(byPlayer, blockSel);
+        }
+
+        public override AssetLocation GetRotatedBlockCode(int angle) =>
+            CodeWithVariant("side", SledModSystem.RotatedFacing(Side, angle / 90).Code);
+
+        public override ItemStack[] GetDrops(IWorldAccessor world, BlockPos pos, IPlayer by, float much = 1) =>
+            new[] { OnPickBlock(world, pos) };
+
+        public override ItemStack OnPickBlock(IWorldAccessor world, BlockPos pos) =>
+            new(world.GetBlock(CodeWithVariants(new[] { "part", "side" }, new[] { "bed", "north" })) ?? this);
+
+        public override WorldInteraction[] GetPlacedBlockInteractionHelp(IWorldAccessor world, BlockSelection selection, IPlayer forPlayer) =>
+            new[] { new WorldInteraction { ActionLangCode = "sledwerks:use-sledbed", MouseButton = EnumMouseButton.Right } };
+    }
+
+    /// <summary>
     /// Rear musher handlebar with standing footboard and foot-operated iron claw brake
     /// (<c>sledwerks:sledhandlebar-{north|east|south|west}</c>).
     /// Sneak + right-click ashore readies connected blocks as a sled; right-click aboard takes the handlebar;
@@ -199,8 +262,14 @@ namespace SledWerks
 
         public override bool TryPlaceBlock(IWorldAccessor world, IPlayer by, ItemStack stack, BlockSelection sel, ref string failure)
         {
+            // From the snow only the side of the deck can be reached. Meant is the place on top of it.
+            if (sel?.Face?.IsHorizontal == true && sel.DidOffset && world.BlockAccessor.GetBlock(sel.Position.AddCopy(sel.Face.Opposite)) is BlockSledDeck)
+            {
+                sel = sel.Clone();
+                sel.Position.Add(sel.Face.Opposite).Up();
+            }
             if (!CanPlaceBlock(world, by, sel, ref failure)) return false;
-            var best = SledModSystem.FacingFromLook(by?.Entity);
+            var best = BlockSledBed.InLine(world, by, sel.Position);
             if (world.GetBlock(CodeWithVariant("side", best.Code)) is not { } b) { failure = "__ignore__"; return false; }
             world.BlockAccessor.SetBlock(b.Id, sel.Position, stack);
             return true;
@@ -528,6 +597,9 @@ namespace SledWerks
         bool prevFwd, prevBack, prevSneak;
         int prevSteer;
         bool freshPress;
+        SledAnimalRegistry kinds;
+        /// <summary>The same list the server keeps, so a click is only taken when it means something here.</summary>
+        SledAnimalRegistry Kinds { get { if (kinds == null) { kinds = new SledAnimalRegistry(); kinds.Load(capi); } return kinds; } }
 
         public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Client;
         public override double ExecuteOrder() => 0.65;
@@ -629,6 +701,14 @@ namespace SledWerks
             }
 
             var activeSlot = capi.World.Player.InventoryManager.ActiveHotbarSlot;
+            if (fresh && capi.World.Player.CurrentEntitySelection?.Entity is { Alive: true } pup && activeSlot?.Empty == false && SledModSystem.IsSledFeedItem(activeSlot.Itemstack)
+                && Kinds.Young(pup) != null)
+            {
+                net.SendPacket(new SledInputPacket { FeedEntityId = pup.EntityId });
+                capi.World.Player.TriggerFpAnimation(EnumHandInteract.HeldItemInteract);
+                handled = EnumHandling.PreventDefault;
+                return;
+            }
             if (fresh && capi.World.Player.CurrentEntitySelection?.Entity is { Alive: true } target && !(target is EntityPlayer)
                 && target.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed))
             {

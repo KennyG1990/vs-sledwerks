@@ -1,0 +1,228 @@
+{
+  "code": "sledhandlebar",
+  "class": "SledWerks.SledHandlebar",
+  "sidesolid": {
+    "all": false
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "sideao": {
+    "all": false
+  },
+  "rainPermeable": true,
+  "lightAbsorption": 0,
+  "replaceable": 900,
+  "resistance": 2.0,
+  "blockmaterial": "Wood",
+  "sounds": {
+    "place": "game:block/planks",
+    "hit": "game:block/planks",
+    "walk": "game:walk/wood",
+    "break": "game:block/planks"
+  },
+  "maxstacksize": 4,
+  "variantgroups": [
+    {
+      "code": "build",
+      "states": [
+        "low"
+      ]
+    },
+    {
+      "code": "side",
+      "states": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    }
+  ],
+  "textures": {
+    "wood": {
+      "base": "sledwerks:block/sledwood"
+    },
+    "shoe": {
+      "base": "sledwerks:block/sledshoe_iron"
+    },
+    "metal": {
+      "base": "sledwerks:block/sledmetal"
+    },
+    "rope": {
+      "base": "sledwerks:block/sledrope"
+    }
+  },
+  "shapeByType": {
+    "*-north": {
+      "base": "block/sledstern",
+      "rotateY": 0
+    },
+    "*-east": {
+      "base": "block/sledstern",
+      "rotateY": 270
+    },
+    "*-south": {
+      "base": "block/sledstern",
+      "rotateY": 180
+    },
+    "*-west": {
+      "base": "block/sledstern",
+      "rotateY": 90
+    }
+  },
+  "attributes": {
+    "atlasMass": 14,
+    "atlasRunner": "iron",
+    "atlasLeaky": true,
+    "handbook": {
+      "extraSections": [
+        {
+          "title": "sledwerks:hb-sledstern-use-title",
+          "text": "sledwerks:hb-sledstern-use-text"
+        }
+      ]
+    }
+  },
+  "creativeinventory": {
+    "general": [
+      "*-north"
+    ],
+    "mechanics": [
+      "*-north"
+    ]
+  },
+  "collisionBoxesByType": {
+    "*-north": [
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.03,
+        "x2": 0.9,
+        "y2": 1,
+        "z2": 0.18,
+        "rotateY": 0
+      },
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.18,
+        "x2": 0.9,
+        "y2": 0.2,
+        "z2": 1,
+        "rotateY": 0
+      }
+    ],
+    "*-east": [
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.03,
+        "x2": 0.9,
+        "y2": 1,
+        "z2": 0.18,
+        "rotateY": 270
+      },
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.18,
+        "x2": 0.9,
+        "y2": 0.2,
+        "z2": 1,
+        "rotateY": 270
+      }
+    ],
+    "*-south": [
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.03,
+        "x2": 0.9,
+        "y2": 1,
+        "z2": 0.18,
+        "rotateY": 180
+      },
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.18,
+        "x2": 0.9,
+        "y2": 0.2,
+        "z2": 1,
+        "rotateY": 180
+      }
+    ],
+    "*-west": [
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.03,
+        "x2": 0.9,
+        "y2": 1,
+        "z2": 0.18,
+        "rotateY": 90
+      },
+      {
+        "x1": 0.1,
+        "y1": 0,
+        "z1": 0.18,
+        "x2": 0.9,
+        "y2": 0.2,
+        "z2": 1,
+        "rotateY": 90
+      }
+    ]
+  },
+  "selectionBoxByType": {
+    "*-north": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 1.02,
+      "z2": 1,
+      "rotateY": 0
+    },
+    "*-east": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 1.02,
+      "z2": 1,
+      "rotateY": 270
+    },
+    "*-south": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 1.02,
+      "z2": 1,
+      "rotateY": 180
+    },
+    "*-west": {
+      "x1": 0.08,
+      "y1": 0,
+      "z1": 0,
+      "x2": 0.92,
+      "y2": 1.02,
+      "z2": 1,
+      "rotateY": 90
+    }
+  },
+  "guiTransform": {
+    "rotation": {
+      "x": -22.6,
+      "y": -135.3,
+      "z": 0
+    },
+    "scale": 0.95,
+    "origin": {
+      "x": 0.5,
+      "y": 0.5,
+      "z": 0.5
+    }
+  }
+}

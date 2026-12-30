@@ -96,7 +96,7 @@ atlas_dll = compile_mod(
 )
 
 ropes_dll = compile_mod("RopeWerks", ROPEWERKS / "src", GAME + [atlas_dll], ROPEWERKS)
-sled_dll = compile_mod("SledWerks", MOD / "src", GAME + [atlas_dll, ropes_dll], MOD, strict=True)
+sled_dll = compile_mod("SledWerks", MOD / "src", GAME + [G / "Mods/VSEssentials.dll", HARMONY, atlas_dll, ropes_dll], MOD, strict=True)
 
 ver_str = json.loads((MOD / "modinfo.json").read_text("utf-8"))["version"]
 pack(DIST / "atlasphysics.zip", ATLAS_WT, atlas_dll, ATLAS_WT.parent / "LICENSE")
