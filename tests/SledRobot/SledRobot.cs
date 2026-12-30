@@ -369,6 +369,16 @@ namespace SledRobot
                 foreach (double z in new[] { .13, .87 }) atlas.AddRopeGuide(r.Id, new RopeGuide { At = On(.06, z, c), Friction = .25 }); atlas.SetRopeLength(r.Id, 2.15, 10); return r;
             }
 
+            // who points at the bag means the bag, at its roll as well, whichever way the sled faces
+            var missed = new List<string>(); var lies0 = new BlockPos(ox, ty + 1, oz, 0);
+            foreach (var f in BlockFacing.HORIZONTALS)
+            {
+                ba.SetBlock(Id("sledwerks:sledbed-iron-bed-" + f.Code), lies0); ba.SetBlock(Id("sledwerks:sledbag-back-on-" + f.Code), lies0.UpCopy());
+                var seen = ba.GetBlock(lies0).GetSelectionBoxes(ba, lies0); var fills = ba.GetBlock(lies0.UpCopy()).CollisionBoxes;
+                if (seen is not { Length: 2 } || fills is not { Length: 2 } || fills.Any(q => q.X1 < seen[1].X1 - .001 || q.X2 > seen[1].X2 + .001 || q.Z1 < seen[1].Z1 - .001 || q.Z2 > seen[1].Z2 + .001)) missed.Add($"{f.Code}: {seen?.Length} places on the bed, {fills?.Length} boxes of the bag");
+                ba.SetBlock(0, lies0.UpCopy()); ba.SetBlock(0, lies0);
+            }
+            Check("pointing at the back bag or its roll means the bag, whichever way the sled faces", missed.Count == 0, missed.Count == 0 ? "all four" : string.Join("; ", missed)); yield return .5;
             var one = Build(oz, true, false, false); var bare = Build(oz + 8, false, false, false); yield return 1; Check("a side bag goes along with the sled", one != null && one.BlockCount == 4 && On(one).Kg > 0, $"{one?.BlockCount} blocks, the bag {On(one).Kg:0.0} kg"); if (one == null) yield break;
             double kg0 = one.Mass; var mid0 = one.WeightAt.Clone(); Fill(one, "sledwerks:sledbag-side", 2, 16); yield return 2; double kg1 = one.Mass; double bedZ = Cell(one, "sledwerks:sledbed").Z + .5;
             Check("what lies in it counts with its real weight, on its side", kg1 - kg0 > 20 && one.WeightAt.Z - bedZ > .2 && Math.Abs(On(one).Kg - 2 - (kg1 - kg0)) < 1, $"{kg0:0} kg, with 32 iron ingots {kg1:0} kg, the middle of the weight {one.WeightAt.Z - bedZ:0.00} to the side (was {mid0.Z - bedZ:0.00}), the bag {On(one).Kg:0} kg");
