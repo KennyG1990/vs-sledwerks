@@ -1181,8 +1181,14 @@ namespace SledRobot
                 Seen(0); other.Group = 0; other.Told.Clear(); Again(own); bool empty = Drives(other); sleds.HitchGangline(own.Player, wolf, sled, bridle); bool drives = Drives(other); int toldBar = other.Told.Count(c => c == "sledwerks-team-not-yours");
                 sleds.TryHarness(other.Player, second, null); bool joins = sleds.HitchGangline(other.Player, second, sled, bridle) != null; bool ownDrives = Drives(own) && Drives(own);
                 Check("a stranger drives an empty sled, but not somebody else's team, and hitches no wolf into it", empty && !drives && !joins && toldBar == 1 && other.Told.Count(c => c == "sledwerks-team-not-yours") == 2 && ownDrives, $"stranger: takes the bar without a team {empty}, with one {drives}, hitches a wolf of their own to it {joins}. Whoever put the harness on takes the bar, lets go and takes it again {ownDrives}");
-                Clear(); Again(own, 7); Joined(true); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null, both = Drives(other) && Drives(own);
+                Clear(); Again(own, 7); Joined(true); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null && sleds.GetTeam(sled.Id)?.Traces.Count == 2, both = Drives(other) && Drives(own);
                 Check("two of one group hitch their wolves to one sled, and both drive it", together && both, $"hitched together {together}, both take the bar {both}"); Clear();
+
+                // the same with coils of rope, as everybody hitches now. RopeWerks ties them, and only here they get a place in the team
+                IRope Tied(EntityAgent q) { var r = Coil(q, sled, 0, 1); r.Note = ""; Refresh(); return r; } bool Before(IRope r) => r.B.Tie == RopeTie.Body && r.Note.StartsWith("gang:"); int Pull() => sleds.GetTeam(sled.Id)?.Traces.Count ?? 0;
+                Joined(false); other.Group = 0; Again(own); sleds.TryHarness(other.Player, second, null); var first = Tied(wolf); var strange = Tied(second); bool refused = Before(first) && strange.B.Tie == RopeTie.Loose && Pull() == 1, mineStill = Drives(own) && !Drives(other); atlas.RemoveRope(strange.Id);
+                sleds.Unharness(null, second); other.Group = 7; sleds.TryHarness(other.Player, second, null); Joined(true); var friendly = Tied(second); bool taken2 = Before(friendly) && Pull() == 2, bothDrive = Drives(own) && Drives(other);
+                Check("a stranger's wolf on a coil gets no place in somebody's team, a friend's does", refused && mineStill && taken2 && bothDrive, $"stranger's: refused {refused}, the owner drives on {mineStill}. Friend's: has a place {taken2}, both drive {bothDrive}"); atlas.RemoveRope(first.Id); atlas.RemoveRope(friendly.Id); Clear();
                 Despawn(new[] { wolf, second });
             }
             ClearWorld(); yield return .2;

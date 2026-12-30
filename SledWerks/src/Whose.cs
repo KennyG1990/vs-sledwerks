@@ -10,7 +10,7 @@ namespace SledWerks
     /// <summary>
     /// Who may handle the harness on an animal: whoever put it on, their group, the owner of the animal, and anybody in creative mode. Everybody when nobody's name is on it, or when the animal has no owner and whoever put it on has not been here for a month.
     /// A group counts as it is now: whoever joins later is a friend, and whoever has left is none. The groups that were written down with the harness only speak for somebody this server knows nothing about.
-    /// Horizons &amp; Hulls goes by the same rule and the same names. RopeWerks does too when it ties a coil, except for the month: then the harness is taken off first and put on anew.
+    /// Horizons &amp; Hulls goes by the same rule and the same names. RopeWerks does too when it ties a coil, from the version after 0.1.0-rc.10 on, except for the month: then the harness is taken off first and put on anew.
     /// </summary>
     static class Whose
     {
@@ -25,9 +25,13 @@ namespace SledWerks
         static string NameOf(ICoreServerAPI sapi, string uid) => sapi.PlayerData?.GetPlayerDataByUid(uid)?.LastKnownPlayername ?? "?";
         static bool Friends(ICoreServerAPI sapi, IServerPlayer by, string uid, string written = null)
         {
+            return Groups(by).Intersect(GroupsOf(sapi, uid, written)).Any();
+        }
+        static IEnumerable<int> GroupsOf(ICoreServerAPI sapi, string uid, string written)
+        {
             var theirs = sapi.World.PlayerByUid(uid) is IServerPlayer { Groups: not null } there ? Groups(there) : sapi.PlayerData?.GetPlayerDataByUid(uid)?.PlayerGroupMemberships?.Keys;
             theirs ??= written?.Split(',').Select(g => int.TryParse(g, out int id) ? id : 0);
-            return theirs != null && Groups(by).Intersect(theirs).Any();
+            return theirs?.Where(id => id != 0) ?? Enumerable.Empty<int>();
         }
         /// <summary>The game writes down when somebody joins, by the real calendar. Of somebody it knows nothing about, nobody can say that they are gone.</summary>
         static bool LongAway(ICoreServerAPI sapi, string uid) => !sapi.World.AllOnlinePlayers.Any(p => p.PlayerUID == uid) && DateTime.TryParse(sapi.PlayerData?.GetPlayerDataByUid(uid)?.LastJoinDate, out var last) && (DateTime.UtcNow - last).TotalDays > AwayDays;
@@ -56,6 +60,19 @@ namespace SledWerks
             if (Friends(sapi, by, owner, animal.WatchedAttributes.GetString(AttrGroups))) return true;
             if (string.IsNullOrEmpty(master) && LongAway(sapi, owner)) return true;
             whose = NameOf(sapi, owner); return false;
+        }
+
+        /// <summary>
+        /// Whether two animals in harness may go before one sled: somebody has to be able to drive them both. If not, whose harness the first one wears.
+        /// Nobody is asked who tied the rope, for that is not known. It goes by the two harnesses alone.
+        /// </summary>
+        public static bool Together(ICoreServerAPI sapi, Entity one, Entity other, out string whose)
+        {
+            whose = null; string a = one.WatchedAttributes.GetString(SledTeamSystem.AttrOwner), b = other.WatchedAttributes.GetString(SledTeamSystem.AttrOwner), mine = Master(one), yours = Master(other);
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a == b || mine == b || yours == a) return true;
+            if (GroupsOf(sapi, a, one.WatchedAttributes.GetString(AttrGroups)).Intersect(GroupsOf(sapi, b, other.WatchedAttributes.GetString(AttrGroups))).Any()) return true;
+            if (string.IsNullOrEmpty(mine) && LongAway(sapi, a) || string.IsNullOrEmpty(yours) && LongAway(sapi, b)) return true;
+            whose = NameOf(sapi, a); return false;
         }
 
         /// <summary>

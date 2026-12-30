@@ -1318,12 +1318,15 @@ namespace SledWerks
                 var near = sapi.World.NearestPlayer(ent.Pos.X, ent.Pos.Y, ent.Pos.Z) as IServerPlayer;
                 if (near?.Entity == null || near.Entity.Pos.DistanceTo(ent.Pos) > 12) near = null;
                 if (SledShape.Old(body)) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "sled-old-ready"); continue; }
-                var used = new bool[MaxGanglineAnimals]; int count = 0;
+                var used = new bool[MaxGanglineAnimals]; int count = 0; string whose = null;
                 foreach (var o in atlas.Ropes)
                 {
                     if (!((o.A.Tie == RopeTie.Body && o.A.BodyId == bid) || (o.B.Tie == RopeTie.Body && o.B.BodyId == bid)) || !TryParseGangNote(o.Note, out int ur, out int us)) continue;
                     used[ur * 2 + (us < 0 ? 0 : 1)] = true; count++;
+                    if (whose == null && (o.A.Tie == RopeTie.Entity ? o.A.EntityId : o.B.Tie == RopeTie.Entity ? o.B.EntityId : 0) is > 0 and var id && sapi.World.GetEntityById(id) is { Alive: true } there && there.WatchedAttributes.GetBool(AttrHarnessed)) Whose.Together(sapi, there, ent, out whose);
                 }
+                // A stranger's wolf in the team would keep its people from the bar, and nobody at all could drive it. So the rope comes off the sled again.
+                if (whose != null) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "team-not-yours", whose); continue; }
                 int slot = Array.IndexOf(used, false);
                 if (slot < 0) { if (toldFull.Add(r.Id)) Tell(near, "gangline-full"); continue; }
                 toldFull.Remove(r.Id);
