@@ -128,7 +128,7 @@ namespace SledWerks
                 if (sled.GetBlockCode(c.X, c.Y, c.Z) is not { } code || !code.StartsWith("sledwerks:sledbag-", StringComparison.Ordinal)) continue;
                 if (old.FirstOrDefault(o => o.Cell.Equals(c)) is { } same) { load.Bags.Add(same); continue; }
                 bool big = code.StartsWith("sledwerks:sledbag-back-", StringComparison.Ordinal); var side = BlockFacing.FromCode(code[(code.LastIndexOf('-') + 1)..]) ?? BlockFacing.NORTH;
-                var at = big ? new Vec3d(c.X + .5, c.Y - .15, c.Z + .5) : new Vec3d(c.X + .5 + side.Normali.X * .38, c.Y + .4, c.Z + .5 + side.Normali.Z * .38);
+                var at = big ? new Vec3d(c.X + .5, c.Y - .28, c.Z + .5) : new Vec3d(c.X + .5 + side.Normali.X * .38, c.Y + .4, c.Z + .5 + side.Normali.Z * .38);
                 load.Bags.Add(new Bag { Cell = c.Copy(), Big = big, At = at, Kg = Paper.Weighs(sled, c.X, c.Y, c.Z) });
             }
         }
