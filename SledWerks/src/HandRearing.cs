@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using Vintagestory.API.Common;
@@ -6,6 +7,7 @@ using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Config;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.Server;
+using Vintagestory.GameContent;
 
 namespace SledWerks
 {
@@ -30,7 +32,8 @@ namespace SledWerks
             harmony = new Harmony("sledwerks.handrearing");
             foreach (string task in new[] { "AiTaskBaseTargetable", "AiTaskBaseTargetableR" }) Patch(api, task, "CanSensePlayer", postfix: nameof(NotPrey));
             Patch(api, "AiTaskManager", "ShouldExecuteTask", postfix: nameof(WaitsInHarness));
-            Patch(api, "EntityBehaviorGrow", "BecomeAdult", prefix: nameof(Remembers));
+            Patch(api, "EntityBehaviorGrow", "BecomeAdult", prefix: nameof(Remembers), postfix: nameof(StaysTied));
+            Patch(api, "EntityBehaviorDespawn", "GetInfoText", prefix: nameof(NeedsLight));
             Patch(api, "EntityBehaviorRopeTieable", "CanAttach", prefix: nameof(TakesTheRope));
             Patch(api, "AiTaskFollowLeadHolder", "ShouldExecute", prefix: nameof(FollowsTheRope));
             Patch(api, "AiTaskFollowLeadHolder", "ShouldExecute", prefix: nameof(Leading.ShouldFollow), from: typeof(Leading));
@@ -49,8 +52,21 @@ namespace SledWerks
         static void Remembers(EntityBehavior __instance, Entity __0)
         {
             var young = __instance.entity.WatchedAttributes; if (!young.HasAttribute(AttrMeals)) return;
-            if (young.GetBool(AttrTrusts)) { __0.WatchedAttributes.SetBool(AttrTrusts, true); Tell(__0, Lang.Get("sledwerks:rear-info-trusts")); }
+            if (young.GetBool(AttrTrusts)) { __0.WatchedAttributes.SetBool(AttrTrusts, true); Tell(__0, Lang.Get("sledwerks:rear-info-trusts")); Keep(__0); }
         }
+        /// <summary>The grown wolf is a new animal to the game, and the rope still names the pup. So the rope goes over to the wolf.</summary>
+        static void StaysTied(EntityBehavior __instance, Entity __0)
+        {
+            var young = __instance.entity; if (!Knows(young) || young.GetBehavior<EntityBehaviorRopeTieable>()?.ClothIds?.value is not { Length: > 0 } ids || __0.GetBehavior<EntityBehaviorRopeTieable>() is not { } grown) return;
+            var ropes = young.World.Api.ModLoader.GetModSystem<ClothManager>();
+            foreach (int id in ids.ToArray()) if (ropes.GetClothSystem(id) is { } rope) rope.WalkPoints(p => { if (p.PinnedToEntity?.EntityId == young.EntityId) grown.Attach(rope, p); });
+        }
+
+        /// <summary>The game lets an animal vanish that stands in the dark for five minutes with nobody near. One that has eaten from a hand or wears our harness stays, and so does what it has learned.</summary>
+        internal static void Keep(Entity e) { e.Attributes.SetInt("minsecondsToDespawn", int.MaxValue); if (e.GetBehavior<EntityBehaviorDespawn>() is { } dark) dark.DespawnSeconds = int.MaxValue; }
+        /// <summary>The same for animals from a world of an older version.</summary>
+        internal static void KeepLoaded(Entity e) { if (e is EntityAgent && LeavesPeopleAlone(e) && e.Attributes.GetInt("minsecondsToDespawn") != int.MaxValue) Keep(e); }
+        static bool NeedsLight(EntityBehavior __instance) => !LeavesPeopleAlone(__instance.entity);
         /// <summary>In harness it stands and waits for its place in the team. It looks about, comes along on a rope, gets out of water and bites back, but it neither strolls off nor hunts.</summary>
         static void WaitsInHarness(object __0, Entity ___entity, ref bool __result)
         {
@@ -71,7 +87,7 @@ namespace SledWerks
             var w = pup.WatchedAttributes; double now = sapi.World.Calendar.TotalHours; int meals = w.GetInt(AttrMeals);
             if (w.GetBool(AttrTrusts)) return ("rear-trusts-already", Array.Empty<object>());
             if (now < w.GetDouble(AttrNextMeal)) return ("rear-not-hungry", new object[] { Math.Max(1, (int)Math.Ceiling(w.GetDouble(AttrNextMeal) - now)) });
-            w.SetInt(AttrMeals, ++meals); w.SetDouble(AttrNextMeal, now + kind.RearHours); if (meals >= kind.RearMeals) w.SetBool(AttrTrusts, true);
+            w.SetInt(AttrMeals, ++meals); w.SetDouble(AttrNextMeal, now + kind.RearHours); Keep(pup); if (meals >= kind.RearMeals) w.SetBool(AttrTrusts, true);
             foreach (string k in new[] { AttrMeals, AttrNextMeal, AttrTrusts }) w.MarkPathDirty(k);
             if (!free) { from.TakeOut(1); from.MarkDirty(); }
             Tell(pup, meals >= kind.RearMeals ? Lang.Get("sledwerks:rear-info-trusts") : Lang.Get("sledwerks:rear-info-meals", meals, kind.RearMeals));
