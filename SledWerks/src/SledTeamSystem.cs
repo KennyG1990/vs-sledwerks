@@ -596,6 +596,22 @@ namespace SledWerks
             return HitchGangline(by, animal, body, localAt, cell);
         }
 
+        /// <summary>
+        /// Whether this player may handle every harness on the ropes of this sled, and else tells them whose it is. A sled without animals is open to everybody.
+        /// Asked by whoever takes the bar, and by whoever hitches one more: a stranger's wolf in the team would keep its people from the bar.
+        /// </summary>
+        bool MayHandleTeam(IServerPlayer by, Guid bodyId)
+        {
+            if (by == null) return true;
+            foreach (var r in atlas.Ropes)
+            {
+                var (tied, sled) = r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Body ? (r.A, r.B) : r.B.Tie == RopeTie.Entity && r.A.Tie == RopeTie.Body ? (r.B, r.A) : (null, null);
+                if (tied == null || sled.BodyId != bodyId || sapi.World.GetEntityById(tied.EntityId) is not { Alive: true } animal || !animal.WatchedAttributes.GetBool(AttrHarnessed)) continue;
+                if (!Whose.MayHandle(sapi, by, animal, out string whose)) { Tell(by, "team-not-yours", whose); return false; }
+            }
+            return true;
+        }
+
         static (Vec3d LocalAt, BlockPos Cell) DefaultFrontBridle(ISubGridBody body)
         {
             BlockFacing bow = body.Tags.TryGetValue(SledBowTag, out var code) ? (BlockFacing.FromCode(code) ?? BlockFacing.NORTH) : BlockFacing.NORTH;
@@ -628,6 +644,7 @@ namespace SledWerks
                 Tell(by, "gangline-already-hitched");
                 return null;
             }
+            if (!MayHandleTeam(by, body.Id)) return null;
             if (localAt == null || cell == null)
             {
                 var def = DefaultFrontBridle(body);
@@ -942,6 +959,7 @@ namespace SledWerks
             var team = GetOrCreateTeam(body);
             if (team.DriverUid == by.PlayerUID) { ReleaseHandlebar(team, by); return; }
             if (team.DriverUid != null) { Tell(by, "sled-taken"); return; }
+            if (!MayHandleTeam(by, body.Id)) return;
             foreach (var other in teams.Values) if (other.DriverUid == by.PlayerUID) ReleaseHandlebar(other, by);
             team.DriverUid = by.PlayerUID;
             if (body.Tags.GetValueOrDefault(DrivenByTag) != by.PlayerUID) body.SetTag(DrivenByTag, by.PlayerUID);

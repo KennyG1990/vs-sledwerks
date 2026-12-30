@@ -1056,7 +1056,21 @@ namespace SledRobot
                 // any item that is there and not ours stands for the harness of another mod, and one that is not there for a mod that is gone
                 Again(own); w.SetString(SledTeamSystem.AttrHarnessItem, "game:stick"); bool foreign = Off(own), still = Worn() && w.GetString(SledTeamSystem.AttrHarnessItem) == "game:stick"; w.SetString(SledTeamSystem.AttrHarnessItem, "amodthatisgone:harness"); bool goneStranger = Off(other), goneOwner = Off(own);
                 Check("a harness of another mod stays on, and one whose mod is gone comes off", !foreign && still && !goneStranger && goneOwner && Got(own) == "sledwerks:sledharness", $"of another mod: comes off {foreign}, unchanged {still}. Of a mod that is gone: for a stranger {goneStranger}, for whoever put it on {goneOwner}, who gets {Got(own)}");
-                Despawn(new[] { wolf });
+
+                // the same at the bar, and for whoever hitches one more to a team that is already there
+                var cell = new BlockPos(0, 2, 1, 0); var second = SpawnAnimal("game:wolf-eurasian-adult-male", x0 + 19, ty + 1.05, Lane(6) + 1.5, 2);
+                bool Bar(Somebody p)
+                {
+                    p.Body.Pos.SetPos(sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); sleds.UseHandlebarAboard(p.Player, sled, cell, false); bool has = sleds.GetTeam(sled.Id)?.DriverUid == p.Player.PlayerUID;
+                    if (has) sleds.UseHandlebarAboard(p.Player, sled, cell, false); return has;
+                }
+                void Clear() { sleds.UnhitchGangline(null, wolf); sleds.UnhitchGangline(null, second); if (second.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) sleds.Unharness(null, second); }
+                Seen(0); other.Group = 0; other.Told.Clear(); Again(own); bool empty = Bar(other); sleds.HitchGangline(own.Player, wolf, sled, bridle); bool drives = Bar(other); int toldBar = other.Told.Count(c => c == "sledwerks-team-not-yours");
+                sleds.TryHarness(other.Player, second, null); bool joins = sleds.HitchGangline(other.Player, second, sled, bridle) != null; bool ownDrives = Bar(own) && Bar(own);
+                Check("a stranger drives an empty sled, but not somebody else's team, and hitches no wolf into it", empty && !drives && !joins && toldBar == 1 && other.Told.Count(c => c == "sledwerks-team-not-yours") == 2 && ownDrives, $"stranger: takes the bar without a team {empty}, with one {drives}, hitches a wolf of their own to it {joins}. Whoever put the harness on takes the bar, lets go and takes it again {ownDrives}");
+                Clear(); Again(own, 7); sleds.HitchGangline(own.Player, wolf, sled, bridle); other.Group = 7; sleds.TryHarness(other.Player, second, null); bool together = sleds.HitchGangline(other.Player, second, sled, bridle) != null, both = Bar(other) && Bar(own);
+                Check("two of one group hitch their wolves to one sled, and both drive it", together && both, $"hitched together {together}, both take the bar {both}"); Clear();
+                Despawn(new[] { wolf, second });
             }
             ClearWorld(); yield return .2;
         }

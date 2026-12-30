@@ -753,10 +753,7 @@ namespace SledWerks
             {
                 if (activeSlot?.Empty == true && sneak)
                 {
-                    string hItem = target.WatchedAttributes.GetString(SledTeamSystem.AttrHarnessItem, "");
-                    bool ours = string.Equals(hItem, "sledwerks:sledharness", StringComparison.OrdinalIgnoreCase)
-                        || (string.IsNullOrEmpty(hItem) && !capi.ModLoader.IsModEnabled("horizonshulls"));
-                    if (ours)
+                    if (!Whose.OfAnotherMod(capi, target))
                     {
                         net.SendPacket(new SledInputPacket { UnharnessEntityId = target.EntityId });
                         capi.World.Player.TriggerFpAnimation(EnumHandInteract.HeldItemInteract);
