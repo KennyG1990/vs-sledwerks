@@ -26,7 +26,7 @@ For Vintage Story `1.22.8`. Stands on **[Atlas Core](https://github.com/KennyG19
 | **Rope** | Any coil from RopeWerks. One rope for each wolf, from the front of the sled to the harness. |
 | **Side Bag**, **Back Bag** | Four stacks on the side rail, ten on the bed. What lies in them counts with its real weight, right where it hangs. A heavy bag comes off in a hard turn or stop and stays in the snow with everything in it, unless a rope from RopeWerks is tied over it. |
 | **Snow Hook** | Twin-fluke iron anchor on a length of RopeWerks rope. Stake into snow or soft earth within 8 blocks of a sled to hold the team fast while away. |
-| **Sled Harness** | Leather draft collar for hand-raised wolves, wolves bred to generation 2 and mod-added sled dogs (`config/sledanimals.json`). An animal in harness waits where it stands and leaves people alone. Only whoever put it on, their group and the owner of the animal take it off, hitch the animal or drive its team. Interoperates cleanly with shared `atlasHarnessed` entity attributes. |
+| **Sled Harness** | Leather draft collar for hand-raised wolves, wolves bred to generation 2 and mod-added sled dogs (`config/sledanimals.json`). An animal in harness waits where it stands and leaves people alone. Only whoever put it on, their group (not one that anybody can join) and the owner of the animal take it off, hitch the animal or drive its team. Interoperates cleanly with shared `atlasHarnessed` entity attributes. |
 
 ## From Wolf Pup to Sled Dog
 

@@ -80,9 +80,11 @@ namespace SledWerks
             var atlas = world.Api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
             return atlas != null && atlas.TryFindAboard(pos, out var sled, out var cell) ? MayUse(world, by, sled, cell) : world.Claims.TryAccess(by, pos, EnumBlockAccessFlags.Use);
         }
+        /// <summary>Whether they readied this sled or drove it last.</summary>
+        public static bool Theirs(IPlayer by, ISubGridBody sled) => new[] { SledTeamSystem.ReadiedByTag, SledTeamSystem.DrivenByTag }.Any(tag => sled.Tags.TryGetValue(tag, out var who) && who == by.PlayerUID);
         public static bool MayUse(IWorldAccessor world, IPlayer by, ISubGridBody sled, BlockPos cell)
         {
-            foreach (string tag in new[] { SledTeamSystem.ReadiedByTag, SledTeamSystem.DrivenByTag }) if (sled.Tags.TryGetValue(tag, out var who) && who == by.PlayerUID) return true;
+            if (Theirs(by, sled)) return true;
             var at = sled.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5));
             return world.Claims.TryAccess(by, new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y), (int)Math.Floor(at.Z), 0), EnumBlockAccessFlags.Use);
         }

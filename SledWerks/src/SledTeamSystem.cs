@@ -1010,6 +1010,8 @@ namespace SledWerks
         {
             if (sapi == null || atlas == null || body == null || !body.Tags.ContainsKey(SledTag)) return false;
             if (by != null && teams.TryGetValue(body.Id, out var held) && held.DriverUid != null && held.DriverUid != by.PlayerUID) { Tell(by, "sled-taken"); return false; }          // not from under whoever holds the bar
+            // With a team before it, it asks as the bar does. Whoever parks a sled can ready it again, and then it is theirs, with a say over the ropes.
+            if (by != null && !SledModSystem.Theirs(by, body) && !MayHandleTeam(by, body.Id)) return false;
             double hSpeed = Math.Sqrt(body.LinearVelocity.X * body.LinearVelocity.X + body.LinearVelocity.Z * body.LinearVelocity.Z);
             if (hSpeed > 0.8) { Tell(by, "sled-too-fast"); return false; }
             if (!body.OnGround || Math.Abs(body.LinearVelocity.Y) > 0.4) { Tell(by, "sled-land-first"); return false; }
