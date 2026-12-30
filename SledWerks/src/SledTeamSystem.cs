@@ -584,7 +584,7 @@ namespace SledWerks
                 {
                     if (!b.Tags.ContainsKey(SledTag)) continue;
                     double d = b.Position.DistanceTo(animal.Pos.XYZ);
-                    if (d < bestD) { bestD = d; body = b; }
+                    if (d < bestD && !SledShape.Old(b)) { bestD = d; body = b; }
                 }
                 if (body == null) { Tell(by, "gangline-need-sled"); return null; }
                 (localAt, cell) = DefaultFrontBridle(body);
