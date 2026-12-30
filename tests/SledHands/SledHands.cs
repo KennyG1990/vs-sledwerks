@@ -58,13 +58,17 @@ namespace SledHands
         void Log(FormattableString s) => capi.Logger.Notification("[hands] " + FormattableString.Invariant(s));
         void Check(string name, bool ok, FormattableString what) => capi.Logger.Notification($"[hands] {(ok ? "PASS" : "FAIL")} {name}: " + FormattableString.Invariant(what));
 
+        /// <summary>A check that everything after it needs. Without it the part ends here, instead of failing for minutes at things that cannot work.</summary>
+        void Need(string name, bool ok, FormattableString what) { Check(name, ok, what); if (!ok) throw new Enough(name); }
+        sealed class Enough : Exception { public Enough(string name) : base(name) { } }
+
         public override void StartClientSide(ICoreClientAPI api)
         {
             capi = api; me = this; game = api.World; var t = game.GetType(); down = t.GetMethod("OnKeyDown", new[] { typeof(KeyEvent) }); up = t.GetMethod("OnKeyUp", new[] { typeof(KeyEvent) }); mouse = t.GetMethod("UpdateMouseButtonState", new[] { typeof(EnumMouseButton), typeof(bool) });
             api.Event.RegisterGameTickListener(dt =>
             {
                 if (run != null) Centre(); if (run == null || (wait -= dt) > 0) return;
-                try { if (run.MoveNext()) wait = run.Current; else { run = null; Log($"DONE"); } } catch (Exception e) { capi.Logger.Notification("[hands] FAIL exception " + e); run = null; Log($"DONE"); }
+                try { if (run.MoveNext()) wait = run.Current; else { run = null; Log($"DONE"); } } catch (Exception e) { capi.Logger.Notification("[hands] FAIL " + (e is Enough ? "ended here, everything after it needs this: " + e.Message : "exception " + e)); run = null; foreach (string k in held.ToArray()) Key(k, false); Log($"DONE"); }
             }, 10);
             api.Event.InGameError += (_, code, text) => { if (run != null) Log($"the game says: {code} {text}"); }; api.Event.RegisterRenderer(tape, EnumRenderStage.Done, "sledhands-tape"); api.Event.RegisterRenderer(frames, EnumRenderStage.Before, "sledhands-frames");
             // A window without a screen never holds the mouse. For the player's hands it has to look as if it did.
@@ -148,28 +152,30 @@ namespace SledHands
             int g0 = y + 1; Vec3d At(double x, double up, double z) => new(x0 + x, g0 + up, z0 + z); int Placed(string part) { int n = 0; Yard.Sapi.World.BlockAccessor.WalkBlocks(new BlockPos(x0 - 2, g0, z0 - 2, 0), new BlockPos(x0 + 5, g0 + 3, z0 + 5, 0), (b, _, _, _) => { if (b.Code?.Domain == "sledwerks" && b.Code.Path.StartsWith(part)) n++; }); return n; }
             WatchTheGround(g0); foreach (var w in Walk(() => At(-1.4, 0, 1.5))) yield return w;
             // a click that the game did not take is made again, as anybody would
-            IEnumerable<double> Lay(string part, Vec3d at) { int n = Placed(part); for (int k = 0; k < 5 && Placed(part) == n; k++) { Look(at); yield return .3; foreach (var w in Click()) yield return w; if (Placed(part) == n) yield return .4; } }
+            IEnumerable<double> Lay(string part, Vec3d at) { int n = Placed(part); for (int k = 0; k < 5 && Placed(part) == n; k++) { Look(at); yield return .3; foreach (var w in Click()) yield return w; if (Placed(part) == n) yield return .4; }
+                if (Placed(part) == n) Log($"  {part} not laid: standing at {Me.Pos.X - x0:0.00}/{Me.Pos.Y - g0:0.00}/{Me.Pos.Z - z0:0.00}, wanted {at.X - x0:0.0}/{at.Y - g0:0.0}/{at.Z - z0:0.0}, {at.DistanceTo(Me.Pos.XYZ.Add(0, Me.LocalEyePos.Y, 0)):0.0} from the eye, looking at {capi.World.Player.CurrentBlockSelection?.Block?.Code?.Path ?? "nothing"}"); }
+            // a player reaches 4.5 blocks from the eye, so the front of the sled is laid from nearer: straight ahead, with the place more in front than to the side, or the part would lie across
+            IEnumerable<double> Before(double x) => Walk(() => At(x - 1.7, 0, 1.5));
             Vec3d nose = freight ? new(2.95, 1.4, 1.5) : new(2.9, .35, .5), helm = freight ? new(.7, 2.6, 1.5) : new(.5, .75, .5); double mid = freight ? 1.5 : .5;
             if (!freight)
             {
-                foreach (var w in Walk(() => At(-1.4, 0, 1.5))) yield return w;
-                foreach (var w in Take(0)) yield return w; foreach (int x in new[] { 2, 1 }) foreach (var w in Lay("sledbed", At(x + .5, 0, 1.5))) yield return w;
-                foreach (var w in Take(1)) yield return w; foreach (var w in Lay("sledhandlebar-low", At(.5, 0, 1.5))) yield return w;
-                Check("two beds and a stern stand in a row, the bow in front", Placed("sledbed-iron-bow-east") == 1 && Placed("sledbed-iron-bed-east") == 1 && Placed("sledhandlebar-low-east") == 1, $"bow {Placed("sledbed-iron-bow-east")}, bed {Placed("sledbed-iron-bed-east")}, stern {Placed("sledhandlebar-low-east")}");
+                foreach (var w in Take(0)) yield return w; foreach (int x in new[] { 2, 1 }) { foreach (var w in Before(x)) yield return w; foreach (var w in Lay("sledbed", At(x + .5, 0, 1.5))) yield return w; }
+                foreach (var w in Take(1)) yield return w; foreach (var w in Before(0)) yield return w; foreach (var w in Lay("sledhandlebar-low", At(.5, 0, 1.5))) yield return w;
+                Need("two beds and a stern stand in a row, the bow in front", Placed("sledbed-iron-bow-east") == 1 && Placed("sledbed-iron-bed-east") == 1 && Placed("sledhandlebar-low-east") == 1, $"bow {Placed("sledbed-iron-bow-east")}, bed {Placed("sledbed-iron-bed-east")}, stern {Placed("sledhandlebar-low-east")}");
                 foreach (var spot in new[] { At(-1.4, 0, 4), At(1, 0, 4.4) }) foreach (var w in Walk(() => spot)) yield return w; Look(At(1.5, .4, 1.5)); foreach (var w in Shot("s0-small-sled")) yield return w; foreach (var spot in new[] { At(-1.4, 0, 4), At(-1.4, 0, 1.5) }) foreach (var w in Walk(() => spot)) yield return w;
             }
             else
             {
-            foreach (var w in Take(0)) yield return w; foreach (int row in new[] { 0, 2 }) for (int x = 2; x >= 0; x--) foreach (var w in Lay("sledrunner", At(x + .5, 0, row + .5))) yield return w;
-            Check("the runners lie in the snow, two rows", Placed("sledrunner-iron-east") == 6, $"{Placed("sledrunner-iron-east")} of 6 to the east, {Placed("sledrunner")} in all");
-            foreach (var w in Take(1)) yield return w; foreach (int row in new[] { 0, 2 }) for (int x = 2; x >= 0; x--) foreach (var w in Lay("sleddeck", At(x + .5, 1, row + .5))) yield return w;
-            for (int x = 2; x >= 0; x--) foreach (var w in Lay("sleddeck", At(x + .5, 1.5, 1))) yield return w;
-            Check("the deck lies across them", Placed("sleddeck") == 9, $"{Placed("sleddeck")} of 9"); foreach (var w in Shot("s0-runners-and-deck")) yield return w;
+            foreach (var w in Take(0)) yield return w; for (int x = 2; x >= 0; x--) { foreach (var w in Before(x)) yield return w; foreach (int row in new[] { 0, 2 }) foreach (var w in Lay("sledrunner", At(x + .5, 0, row + .5))) yield return w; }
+            Need("the runners lie in the snow, two rows", Placed("sledrunner-iron-east") == 6, $"{Placed("sledrunner-iron-east")} of 6 to the east, {Placed("sledrunner")} in all");
+            foreach (var w in Take(1)) yield return w; for (int x = 2; x >= 0; x--) { foreach (var w in Before(Math.Min(x, .8))) yield return w; foreach (int row in new[] { 0, 2 }) foreach (var w in Lay("sleddeck", At(x + .5, 1, row + .5))) yield return w; }
+            foreach (var w in Before(.7)) yield return w; for (int x = 2; x >= 0; x--) foreach (var w in Lay("sleddeck", At(x + .5, 1.5, 1))) yield return w;
+            Need("the deck lies across them", Placed("sleddeck") == 9, $"{Placed("sleddeck")} of 9"); foreach (var w in Shot("s0-runners-and-deck")) yield return w;
             foreach (var w in Walk(() => At(-1.7, 0, 1.5))) yield return w; foreach (var w in Take(2)) yield return w; foreach (var w in Lay("sledhandlebar", At(0, 1.6, 1.5))) yield return w;
-            Check("the handlebar goes onto the deck from the snow", Placed("sledhandlebar-east") == 1 && Yard.Sapi.World.BlockAccessor.GetBlock(new BlockPos(x0, g0 + 2, z0 + 1, 0)).Code.Path.StartsWith("sledhandlebar"), $"{Placed("sledhandlebar")} there, standing {Me.Pos.Y - g0:0.0} above the snow");
+            Need("the handlebar goes onto the deck from the snow", Placed("sledhandlebar-east") == 1 && Yard.Sapi.World.BlockAccessor.GetBlock(new BlockPos(x0, g0 + 2, z0 + 1, 0)).Code.Path.StartsWith("sledhandlebar"), $"{Placed("sledhandlebar")} there, standing {Me.Pos.Y - g0:0.0} above the snow");
             }
             foreach (var w in Take(9)) yield return w; Key("sneak", true); yield return .3; Look(freight ? At(.5, 2.5, 1.5) : At(.5, .75, 1.5)); yield return .2; foreach (var w in Click()) yield return w; Key("sneak", false); yield return 1; var sled = Seat; var parked = sled?.Position.Clone();
-            Check("sneak and right-click makes it a sled", sled != null, $"{sled?.BlockCount} blocks, {sled?.Mass:0} kg"); if (sled == null) yield break;
+            Need("sneak and right-click makes it a sled", sled != null, $"{sled?.BlockCount} blocks, {sled?.Mass:0} kg");
             // A sled counts its places from the block that was clicked: a small one from the stern, the freight sled from the handlebar on top. Here they count from the lowest corner at the back.
             var low = sled.GetBlockPositions(); var corner = new Vec3d(low.Min(c => c.X), low.Min(c => c.Y), low.Min(c => c.Z)); Vec3d Out(Vec3d q) => sled.LocalToWorld(q.AddCopy(corner)); Vec3d In(Vec3d q) => sled.WorldToLocal(q).SubCopy(corner);
 
@@ -204,7 +210,7 @@ namespace SledHands
             float hale = Health(); yield return 3; Log($"wolves: {string.Join(", ", wolves.Select(q => FormattableString.Invariant($"{q.Pos.X - x0:0.0} {q.Pos.Z - z0:0.0} gen {q.WatchedAttributes.GetInt("generation")}")))}");
             foreach (var spot in new[] { At(-1.6, 0, 1.5), At(-1.6, 0, -2.5), At(4, 0, -2.8) }) foreach (var w in Walk(() => spot)) yield return w;       // round the sled
             int fitted = 0; foreach (var wolf in wolves) { foreach (var w in Take(fitted < 2 ? 3 : 4)) yield return w; for (int k = 0; k < 14 && !wolf.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed); k++) foreach (var w in Use(wolf)) yield return w; if (wolf.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) fitted++; }
-            Check("a right-click fits the harness, on wolves that walk about", fitted == 4, $"{fitted} of 4"); Check("and none of them bites the one who does it", Health() > hale - 2 && Me.Alive, $"health {hale:0.0} before, {Health():0.0} after{(Me.Alive ? "" : ", dead")}"); foreach (var w in Shot("s1-harnessed")) yield return w;
+            Need("a right-click fits the harness, on wolves that walk about", fitted == 4, $"{fitted} of 4"); Check("and none of them bites the one who does it", Health() > hale - 2 && Me.Alive, $"health {hale:0.0} before, {Health():0.0} after{(Me.Alive ? "" : ", dead")}"); foreach (var w in Shot("s1-harnessed")) yield return w;
             Log($"the sled has stood by itself for a while: {sled.Position.X - parked.X:0.00}/{sled.Position.Z - parked.Z:0.00} from where it was readied"); Check("nobody holds it, and it stays where it was", sled.Position.DistanceTo(parked) < .5, $"{sled.Position.DistanceTo(parked):0.00} blocks");
             // one rope from RopeWerks for each wolf: tie it to the wolf, lead it to the sled, tie the other end to the front
             int coil = 5; bool InHand() => capi.World.Player.InventoryManager.ActiveHotbarSlot?.Itemstack?.Attributes.GetString("rope") != null; double led = 0;
@@ -220,11 +226,11 @@ namespace SledHands
                 yield return .6;
             }
             Check("a wolf in harness comes along on its rope", led > 2, $"the longest walk was {led:0.0} blocks");
-            int on = wolves.Count(Hitched); var team = Sleds.GetTeam(sled.Id); Check("rope from RopeWerks hitches each of them", on == 4, $"{on} of 4: {Places()}"); string Places() => string.Join(", ", team?.Traces.Select(t => Seen.GetRope(t.RopeId) is { } r ? $"pair {t.GangRow + 1} {(t.GangSide < 0 ? "left" : "right")} on {r.Length:0.0} blocks of {r.Spec.Kind}" : "?") ?? Array.Empty<string>()); yield return 4; foreach (var w in Walk(() => At(4, 0, -6))) yield return w; Look(Out(new Vec3d(5, .6, mid))); foreach (var w in Shot("s2-hitched")) yield return w;
+            int on = wolves.Count(Hitched); var team = Sleds.GetTeam(sled.Id); Need("rope from RopeWerks hitches each of them", on == 4, $"{on} of 4: {Places()}"); string Places() => string.Join(", ", team?.Traces.Select(t => Seen.GetRope(t.RopeId) is { } r ? $"pair {t.GangRow + 1} {(t.GangSide < 0 ? "left" : "right")} on {r.Length:0.0} blocks of {r.Spec.Kind}" : "?") ?? Array.Empty<string>()); yield return 4; foreach (var w in Walk(() => At(4, 0, -6))) yield return w; Look(Out(new Vec3d(5, .6, mid))); foreach (var w in Shot("s2-hitched")) yield return w;
 
             // the ride
             foreach (var w in Take(9)) yield return w; foreach (var spot in new[] { new Vec3d(-2, 0, -3), new Vec3d(-1.5, 0, mid) }) foreach (var w in Walk(() => Out(spot))) yield return w; for (int i = 0; i < 60 && !Aim().Contains("handlebar"); i++) { Look(Out(helm)); yield return .05; } Log($"back of the sled: looking at {Aim()}, standing at {In(Me.Pos.XYZ)}"); foreach (var w in Click()) yield return w; yield return 1.5; string Uid() => Sleds.GetTeam(sled.Id)?.DriverUid;
-            var stands = In(Me.Pos.XYZ); Check("a right-click takes the handlebar and puts the player on the sled", Uid() == capi.World.Player.PlayerUID && Math.Abs(stands.X - .4) < .5 && Math.Abs(stands.Z - mid) < .4 && stands.Y > .1, $"driver {(Uid() == null ? "nobody" : "the player")}, standing at {In(Me.Pos.XYZ)} on the sled"); Look(Out(new Vec3d(9, 0, mid))); yield return .2; foreach (var w in Shot("s3-at-the-handlebar", true)) yield return w; foreach (var w in Tap("cyclecamera")) yield return w;
+            var stands = In(Me.Pos.XYZ); Need("a right-click takes the handlebar and puts the player on the sled", Uid() == capi.World.Player.PlayerUID && Math.Abs(stands.X - .4) < .5 && Math.Abs(stands.Z - mid) < .4 && stands.Y > .1, $"driver {(Uid() == null ? "nobody" : "the player")}, standing at {In(Me.Pos.XYZ)} on the sled"); Look(Out(new Vec3d(9, 0, mid))); yield return .2; foreach (var w in Shot("s3-at-the-handlebar", true)) yield return w; foreach (var w in Tap("cyclecamera")) yield return w;
             string film = Environment.GetEnvironmentVariable("SLED_FILM"); if (film != null) tape.Start(film, capi.Render.FrameWidth, capi.Render.FrameHeight);
             var from = sled.Position.Clone(); double fast = 0, far = 0; for (int k = 0; k < 3; k++) foreach (var w in Tap("walkforward")) yield return w;
             for (double t = 0; t < 14; t += .25) { yield return .25; fast = Math.Max(fast, Flat(sled.LinearVelocity)); far = Math.Max(far, wolves.Max(q => q.Pos.DistanceTo(sled.Position))); if (t is 5 or 10) Log($"  after {t:0} s: {sled.Position.X - from.X:0.0} ahead, {Flat(sled.LinearVelocity):0.0} blocks/s, wolves {string.Join(" ", wolves.Select(q => FormattableString.Invariant($"{(q.Pos.X - sled.Position.X):0.0}/{(q.Pos.Z - sled.Position.Z):0.0}")))}"); }
@@ -296,9 +302,9 @@ namespace SledHands
                 if (meal == 1) { int before = pup.WatchedAttributes.GetInt("sledwerksMeals"); foreach (var w in Use(pup)) yield return w; Check("it does not eat twice in a row", pup.WatchedAttributes.GetInt("sledwerksMeals") == before, $"{pup.WatchedAttributes.GetInt("sledwerksMeals")} meals"); double near = 99; foreach (var w in Walk(() => new Vec3d(x0 + 3, 0, z0 + .5))) yield return w; for (int i = 0; i < 30; i++) { yield return .1; near = Math.Min(near, pup.Pos.DistanceTo(Me.Pos.XYZ)); } Look(pup.Pos.XYZ.Add(0, .3, 0)); foreach (var w in Shot("p1-first-meal", true)) yield return w; }
                 foreach (var w in Server(() => sw.Calendar.Add(12.1f))) yield return w; yield return 1.5;
             }
-            Check("five meals from the hand, and it trusts people", pup.WatchedAttributes.GetBool("sledwerksTrusts") && meat - Me.RightHandItemSlot.StackSize == 5, $"{pup.WatchedAttributes.GetInt("sledwerksMeals")} meals, {meat - Me.RightHandItemSlot.StackSize} pieces of meat");
+            Need("five meals from the hand, and it trusts people", pup.WatchedAttributes.GetBool("sledwerksTrusts") && meat - Me.RightHandItemSlot.StackSize == 5, $"{pup.WatchedAttributes.GetInt("sledwerksMeals")} meals, {meat - Me.RightHandItemSlot.StackSize} pieces of meat");
             foreach (var w in Server(() => sw.Calendar.Add(24 * 14 + (float)GameMath.Mod(11 - sw.Calendar.HourOfDay, 24)))) yield return w; for (int i = 0; i < 40 && dog == null; i++) { yield return .5; dog = sw.GetEntitiesAround(new Vec3d(x0 + 3, y + 1, z0), 9, 5, e => e.Alive && e.Code.Path.StartsWith("wolf-eurasian-adult") && !e.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed) && e.Pos.X > x0 && e.Pos.X < x0 + 7 && e.Pos.Z > z0 - 3 && e.Pos.Z < z0 + 4).FirstOrDefault(); }
-            Check("two weeks later it is grown and still trusts them", dog?.WatchedAttributes.GetBool("sledwerksTrusts") == true && !(pup.Alive && sw.GetEntityById(pup.EntityId) != null), $"{dog?.Code.Path}, generation {dog?.WatchedAttributes.GetInt("generation")}, it says '{Line(dog)}'"); if (dog == null) yield break;
+            Need("two weeks later it is grown and still trusts them", dog?.WatchedAttributes.GetBool("sledwerksTrusts") == true && !(pup.Alive && sw.GetEntityById(pup.EntityId) != null), $"{dog?.Code.Path}, generation {dog?.WatchedAttributes.GetInt("generation")}, it says '{Line(dog)}'");
             float hale = Health(); double close = 99; for (int i = 0; i < 150; i++) { yield return .1; if (i % 25 == 0) foreach (var w in Walk(() => dog.Pos.XYZ, near: 1.6)) yield return w; close = Math.Min(close, dog.Pos.DistanceTo(Me.Pos.XYZ)); }
             Check("a survival player can stand beside it", Me.Alive && Health() >= hale && close < 2.5, $"health {hale:0.0} before, {Health():0.0} after, nearest {close:0.0}"); Look(dog.Pos.XYZ.Add(0, .6, 0)); foreach (var w in Shot("p2-grown", true)) yield return w;
             foreach (var w in Take(1)) yield return w; for (int k = 0; k < 8 && !dog.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed); k++) foreach (var w in Use((EntityAgent)dog)) yield return w; Check("and it takes the harness", dog.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed), $"harnessed"); foreach (var w in Shot("p3-harnessed", true)) yield return w;
