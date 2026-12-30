@@ -37,7 +37,7 @@ Vintage Story has no dogs. It has wolves, and that is how it started in real lif
 3. **Five meals**, and it trusts people for good. A pup grows up in two weeks.
 4. **Grown up**, it does not hunt people, follows on a rope and takes the harness. Hit it, and it bites back.
 
-Wolves bred to generation 2 take the harness too. Every generation up to the tenth pulls harder, lasts longer and obeys better, so a breeding line pays off for a long time.
+Wolves bred to generation 2 take the harness too. The first generations still hunt people until they wear it, so be quick, or raise them by hand as well. Every generation up to the tenth pulls harder, lasts longer and obeys better, so a breeding line pays off for a long time.
 
 ## From Nothing to the First Ride
 
@@ -45,7 +45,7 @@ Wolves bred to generation 2 take the harness too. Every generation up to the ten
 2. Raise two or more wolves as above, and fit each grown one with a **sled harness**.
 3. Place one to three **sled beds** in a row on the snow and a **sled stern** behind them. Sneak + right-click the stern: the blocks are a sled now.
 4. Take a **coil of rope**. Right-click a wolf in harness, and it comes along with you. Lead it to the sled and right-click the front of the sled. Do this for every wolf. The first pair needs 2.8 blocks of rope, every further pair 2.2 blocks more.
-5. Right-click the handlebar to step on. **W** starts the team and steps it up from walk to trot to run. **S** steps it down, and you drag a foot in the snow until she is slow enough. **A** and **D** steer. **Shift** puts the claw down: that is for when the foot is not enough. Right-click again to let go.
+5. Right-click the handlebar to step on. **W** starts the team and steps it up from walk to trot to run. **S** steps it down. Whenever she is faster than the pace you set, you drag a foot in the snow. **A** and **D** steer. **Shift** puts the claw down: that is for when the foot is not enough. Right-click again to let go.
 
 ## Load It
 

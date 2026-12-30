@@ -153,7 +153,7 @@ def run_robot_mode(modes, robot_zip: Path, extra_zips=(), data_override=None, ti
     else:
         data, port, env, cmd, opt = data_override
     t0 = time.monotonic()
-    booted, finished, rc, txt = boot_and_run(data, port, cmd, opt, ["/weather setprecip -1", "/weather acp 0", "/weather setw still", *(f"/sledtest {m}" for m in modes)], f"[sledtest] DONE {modes[-1]} ", timeout)
+    booted, finished, rc, txt = boot_and_run(data, port, cmd, opt, [f"/sledtest {m}" for m in modes], f"[sledtest] DONE {modes[-1]} ", timeout)
     dt = time.monotonic() - t0
     print(f"=== {' '.join(modes)} {dt:.0f}s (boot={booted} done={finished} rc={rc}) ===", flush=True)
     for line in txt.splitlines():
@@ -283,7 +283,7 @@ def main():
             total_fail += fl
             overall &= ok
         elif m == "interop":
-            hh_root = REPO.parent / "vs-horizons-hulls/HorizonsHulls"
+            hh_root = Path(os.environ.get("HORIZONS_HULLS") or REPO.parent / "vs-horizons-hulls") / "HorizonsHulls"
             if not hh_root.exists():
                 print(f"MISSING {hh_root} for interop test", file=sys.stderr)
                 sys.exit(1)

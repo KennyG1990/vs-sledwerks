@@ -1,8 +1,8 @@
-"""Play the sled in the real game window (the dev editor without a screen), with keys and mouse. Needs the vs-live repository beside this one.
+"""Play the sled in the real game window (the dev editor without a screen), with keys and mouse. Needs the vs-live repository beside this one, or VS_LIVE that says where it is.
 Usage: hands.py pup,dogs ZIP... (also sled: a bred team, breed: from two wild ones), one after the other in the same world (the mod ZIPs to play with; Sled Hands is built and added here). SIZE=1280x720 and SLED_FILM=1 are optional."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time, uuid, zipfile
 from pathlib import Path
-REPO = Path(__file__).resolve().parents[1]; ROOT = REPO.parent / "vs-live"; T = REPO / "run/hands"; T.mkdir(parents=True, exist_ok=True); GAME = Path(os.environ["APPDATA"]) / "Vintagestory"
+REPO = Path(__file__).resolve().parents[1]; ROOT = Path(os.environ.get("VS_LIVE") or REPO.parent / "vs-live"); T = REPO / "run/hands"; T.mkdir(parents=True, exist_ok=True); GAME = Path(os.environ["APPDATA"]) / "Vintagestory"
 part, zips = sys.argv[1], [Path(z) for z in sys.argv[2:]]; tag = uuid.uuid4().hex[:6]; run = T / f"{part.replace(',', '-')}-{tag}"; mods = run / "data/Mods"; shots = run / "shots"; mods.mkdir(parents=True); shots.mkdir()
 
 obj = T / "obj"; obj.mkdir(exist_ok=True); sled = next(z for z in zips if "sled" in z.name.lower()); atlas = next(z for z in zips if "atlas" in z.name.lower()); lib = run / "lib"; lib.mkdir()
