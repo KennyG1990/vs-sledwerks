@@ -990,7 +990,7 @@ namespace SledRobot
             foreach (var g in men) sleds.HandleInput(g.Player, new SledInputPacket { LetGo = true }); foreach (var c in crews) Despawn(c.Wolves); ClearWorld(); yield return 0.2;
 
             // a full circle at speed with eight: the leaders swing round far beside the bow, and that is no falling behind
-            BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); var big = Team("circle", x0 + 10, ty, z0 + 40, 5, pairs: 4, cargo: true); var one = men[0]; void On() => one.Body.Pos.SetPos(big.Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); yield return .3; On(); sleds.UseHandlebarAboard(one.Player, big.Sled, cell, false); for (int k = 0; k < 3; k++) sleds.HandleInput(one.Player, new SledInputPacket { PaceStep = 1 });
+            BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); var big = Team("circle", x0 + 10, ty, z0 + 13, 5, pairs: 4, cargo: true); var one = men[0]; void On() => one.Body.Pos.SetPos(big.Sled.LocalToWorld(new Vec3d(0.5, 2.5, 1.5))); yield return .3; On(); sleds.UseHandlebarAboard(one.Player, big.Sled, cell, false); for (int k = 0; k < 3; k++) sleds.HandleInput(one.Player, new SledInputPacket { PaceStep = 1 });
             for (int i = 0; i < 200 && Along(big.Sled) < 7; i++) { On(); yield return 0.05; }
             double into = Along(big.Sled), turned = 0, was8 = big.Team.HeadingRad, slowestRun = 99, near8 = 99, secs = 0; int foot = 0, lines = 0, n8 = 0, quiet = 99; long ms = sapi.World.ElapsedMilliseconds; sleds.HandleInput(one.Player, new SledInputPacket { SteerDir = -1 });
             for (int i = 0; i < 600 && Math.Abs(turned) < Math.PI * 2; i++)
