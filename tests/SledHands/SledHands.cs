@@ -131,8 +131,8 @@ namespace SledHands
         }
         /// <summary>Tips and windows out of the picture, as a player would click them away.</summary>
         void Tidy() { capi.Settings.Int["viewDistance"] = 160; foreach (var g in capi.Gui.OpenedGuis.ToArray()) if (g.GetType().Name is var gn && new[] { "Chat", "Map", "Tutorial", "Help", "Discovery", "FirstLaunch" }.Any(gn.Contains)) g.TryClose(); }
-        /// <summary>What a part before this one has left behind: its sled, its wolves. Else this one takes them for its own.</summary>
-        void Clear() { foreach (var b in Known.GetAllBodies().ToList()) Known.RemoveBody(b.Id); var me = Yard.Sapi.World.AllOnlinePlayers[0].Entity.Pos.XYZ; foreach (var e in Yard.Sapi.World.GetEntitiesAround(me, 400, 100, e => e.Code.Path.StartsWith("wolf-"))) e.Die(EnumDespawnReason.Removed); }
+        /// <summary>What a part before this one has left behind: its sled, its wolves, its ropes in the snow and what fell down. Else this one takes them for its own, or clicks on them.</summary>
+        void Clear() { foreach (var r in Known.Ropes.ToList()) Known.RemoveRope(r.Id); foreach (var b in Known.GetAllBodies().ToList()) Known.RemoveBody(b.Id); var me = Yard.Sapi.World.AllOnlinePlayers[0].Entity.Pos.XYZ; foreach (var e in Yard.Sapi.World.GetEntitiesAround(me, 400, 100, e => e is EntityItem || e.Code.Path.StartsWith("wolf-"))) e.Die(EnumDespawnReason.Removed); }
         ISubGridBody Seat => Known.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey(SledTeamSystem.SledTag));
 
         /// <summary>Writes down how it came about when the player ends up in the ground.</summary>
