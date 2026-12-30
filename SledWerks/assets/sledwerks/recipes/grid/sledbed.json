@@ -1,0 +1,112 @@
+[
+  {
+    "ingredientPattern": "PSP,PCP,XPX",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "S": {
+        "type": "item",
+        "tags": [
+          "tool-saw"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 4
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "C": {
+        "type": "item",
+        "code": "game:flaxtwine",
+        "quantity": 2
+      },
+      "X": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "sledbed-wood-bed-north",
+      "quantity": 1
+    }
+  },
+  {
+    "ingredientPattern": "PSP,PCP,XPX",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "S": {
+        "type": "item",
+        "tags": [
+          "tool-saw"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 4
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "C": {
+        "type": "item",
+        "code": "game:flaxtwine",
+        "quantity": 2
+      },
+      "X": {
+        "type": "item",
+        "code": "game:bone",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "sledbed-bone-bed-north",
+      "quantity": 1
+    }
+  },
+  {
+    "ingredientPattern": "PSP,PCP,XPX",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "S": {
+        "type": "item",
+        "tags": [
+          "tool-saw"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 4
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "C": {
+        "type": "item",
+        "code": "game:flaxtwine",
+        "quantity": 2
+      },
+      "X": {
+        "type": "item",
+        "code": "game:rod-*",
+        "allowedVariants": [
+          "iron",
+          "meteoriciron",
+          "steel"
+        ],
+        "quantity": 1
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "sledbed-iron-bed-north",
+      "quantity": 1
+    }
+  }
+]

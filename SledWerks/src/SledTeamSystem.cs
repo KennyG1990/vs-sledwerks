@@ -31,6 +31,9 @@ namespace SledWerks
         public double HitchY { get; set; } = 0.65;
         public double StaminaSec { get; set; } = 36.0;
         public double RecoverySec { get; set; } = 16.0;
+        /// <summary>How many meals from the hand make a pup trust people, and how many hours pass until it is hungry again.</summary>
+        public int RearMeals { get; set; } = 5;
+        public double RearHours { get; set; } = 12.0;
     }
 
     public sealed class SledAnimalRegistry
@@ -88,10 +91,21 @@ namespace SledWerks
             s.HitchY = Math.Clamp(s.HitchY > 0 ? s.HitchY : 0.65, 0.25, 3.0);
             s.StaminaSec = Math.Clamp(s.StaminaSec > 0 ? s.StaminaSec : 36, 5, 600);
             s.RecoverySec = Math.Clamp(s.RecoverySec > 0 ? s.RecoverySec : 16, 4, 600);
+            s.RearMeals = Math.Clamp(s.RearMeals > 0 ? s.RearMeals : 5, 1, 100);
+            s.RearHours = Math.Clamp(s.RearHours > 0 ? s.RearHours : 12, 0.5, 240);
             s.ExcludeSubstrings ??= Array.Empty<string>();
         }
 
         public SledAnimalSpec GetById(string id) => !string.IsNullOrEmpty(id) && byId.TryGetValue(id, out var s) ? s : null;
+
+        /// <summary>The kind this pup will be when it is grown, if it is one that has to learn to trust people.</summary>
+        public SledAnimalSpec Young(Entity e)
+        {
+            string path = e is EntityAgent { Alive: true } and not EntityPlayer ? e.Code?.Path?.ToLowerInvariant() : null;
+            if (path == null || !(path.Contains("baby") || path.Contains("pup"))) return null;
+            foreach (var kind in specs) if (kind.MinGeneration > 0) foreach (string prefix in kind.CodePrefixes) if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return kind;
+            return null;
+        }
 
         public bool Match(Entity e, out SledAnimalSpec spec, out string failKey, out int minGen)
         {
@@ -118,7 +132,7 @@ namespace SledWerks
                 if (excl) { failKey = "harness-young"; return false; }
 
                 int gen = e.WatchedAttributes.GetInt("generation", 0);
-                if (gen < cand.MinGeneration)
+                if (gen < cand.MinGeneration && !HandRearing.Trusts(e))
                 {
                     failKey = "harness-wild-gen";
                     minGen = cand.MinGeneration;
@@ -198,6 +212,9 @@ namespace SledWerks
             public string DriverUid;
             public IServerPlayer Driver;
             public bool DriverWasOnline;
+            /// <summary>Half of the sled's width, and whether some of its animals still have to get in front of it.</summary>
+            public double HalfWidth = 0.5;
+            public bool LiningOut;
             public BlockPos HandlebarCell;
             public int Pace;
             public int SteerDir;
@@ -247,7 +264,7 @@ namespace SledWerks
         public static RopeSpec SnowHookSpec => new()
         {
             Kind = SnowHookKind,
-            Texture = "sledwerks:block/sledrope",
+            Texture = "ropewerks:rope/flax",
             Thickness = 0.06,
             KgPerBlock = 0.45,
             Breaks = 29430,
@@ -311,7 +328,11 @@ namespace SledWerks
         public void Tell(IServerPlayer p, string key, params object[] args)
         {
             if (p == null) return;
-            p.SendIngameError("sledwerks-" + key, Lang.GetL(p.LanguageCode ?? "en", "sledwerks:" + key, args));
+            string line = Lang.GetL(p.LanguageCode ?? "en", "sledwerks:" + key, args);
+            // the red line is for what did not work
+            if (key is "rear-fed" or "rear-done" or "harness-fitted" or "harness-removed" or "harness-fed" or "gangline-clipped" or "gangline-hitched" or "gangline-released" or "snowhook-staked" or "snowhook-pulled" or "sled-launched")
+                sapi.SendIngameDiscovery(p, "sledwerks-" + key, line);
+            else p.SendIngameError("sledwerks-" + key, line);
         }
 
         void Sound(string path, Vec3d at)
@@ -338,6 +359,7 @@ namespace SledWerks
                 return false;
             }
             target.WatchedAttributes.SetBool(AttrHarnessed, true);
+            if (target is EntityAgent at) StopAiTasks(at);
             target.WatchedAttributes.SetString(AttrDraftId, spec.Id);
             target.WatchedAttributes.SetDouble(AttrMassKg, spec.MassKg);
             target.WatchedAttributes.SetDouble(AttrHitchY, spec.HitchY);
@@ -367,9 +389,19 @@ namespace SledWerks
         public bool FeedAnimal(IServerPlayer by, Entity target, ItemSlot slot)
         {
             if (sapi == null || target == null || !target.Alive) return false;
-            if (!target.WatchedAttributes.GetBool(AttrHarnessed)) return false;
+            var young = Registry.Young(target);
+            if (young == null && !target.WatchedAttributes.GetBool(AttrHarnessed)) return false;
             if (by != null && !sapi.World.Claims.TryAccess(by, target.Pos.AsBlockPos, EnumBlockAccessFlags.Use)) return false;
             if (slot != null && !SledModSystem.IsSledFeedItem(slot.Itemstack)) return false;
+            if (young != null)
+            {
+                if (slot == null) return false;
+                var (key, args) = HandRearing.Feed(sapi, target, young, slot, by == null || by.WorldData.CurrentGameMode == EnumGameMode.Creative);
+                bool ate = key is "rear-fed" or "rear-done";
+                if (ate) Sound("player/eat", target.Pos.XYZ);
+                Tell(by, key, args);
+                return ate;
+            }
 
             target.WatchedAttributes.SetDouble(AttrSatiety, 1.0);
             target.WatchedAttributes.MarkPathDirty(AttrSatiety);
@@ -446,8 +478,8 @@ namespace SledWerks
         static bool TryParseGangNote(string note, out int row, out int side)
         {
             row = -1; side = 0;
-            if (string.IsNullOrEmpty(note) || !note.StartsWith("gang:", StringComparison.Ordinal)) return false;
-            var parts = note.Substring(5).Split(';');
+            if (string.IsNullOrEmpty(note) || !note.Contains("gang:", StringComparison.Ordinal)) return false;
+            var parts = note.Replace("gang:", "").Split(';');
             for (int i = 0; i < parts.Length; i++)
             {
                 if (parts[i].StartsWith("row=", StringComparison.Ordinal) && int.TryParse(parts[i].Substring(4), out int r)) row = r;
@@ -602,7 +634,7 @@ namespace SledWerks
             }
             if (row < 0) { Tell(by, "gangline-full"); return null; }
 
-            double baseRowLen = 2.8 + row * 2.2;
+            double baseRowLen = RowLength(row);
             double rowLen = GameMath.Clamp(Math.Max(baseRowLen, dist + 0.15), baseRowLen, baseRowLen + 1.4);
             var r = atlas.AddRope(GanglineSpec, RopeEnd.ToEntity(animal.EntityId, new Vec3d(0, hy, 0), 0), RopeEnd.ToBody(body.Id, localAt, cell), rowLen, rowLen + 0.5);
             if (r == null) return null;
@@ -784,7 +816,7 @@ namespace SledWerks
                 if (teams.TryGetValue(body.Id, out var t))
                 {
                     t.SnowHooked = false;
-                    SetBrake(t, body, false);
+                    if (t.DriverUid != null) SetBrake(t, body, false);
                 }
             }
             if (giveItem && sapi.World.GetItem(new AssetLocation("sledwerks:snowhook")) is { } item)
@@ -834,6 +866,8 @@ namespace SledWerks
             body = assembled;
             topologyDirty = true;
             RefreshTopology();
+            // Nobody holds it yet, so its claw is down. Runners on snow give so little grip that a breeze would take it along.
+            SetBrake(GetOrCreateTeam(body), body, true);
             Sound("effect/latch", body.Position);
             Tell(by, "sled-launched");
             return true;
@@ -866,8 +900,20 @@ namespace SledWerks
             team.DriverWasOnline = sapi.World.PlayerByUid(by.PlayerUID) != null;
             team.HandlebarCell = cell.Copy();
             EnsureHeadingInitialized(team, body);
+            StepOn(by, body, cell, where);
             Sound("block/leather", at);
             SendStatus(by, team, body);
+        }
+
+        /// <summary>Whoever takes the bar from the snow steps onto the footboard behind it, or the team would leave without them.</summary>
+        static void StepOn(IServerPlayer by, ISubGridBody body, BlockPos cell, Vec3d where)
+        {
+            string code = body.GetBlockCode(cell.X, cell.Y, cell.Z) ?? "";
+            var bow = BlockFacing.FromCode(code[(code.LastIndexOf('-') + 1)..]) ?? BlockFacing.NORTH;
+            var stand = new Vec3d(cell.X + 0.5 - bow.Normali.X * 0.1, cell.Y + 0.24, cell.Z + 0.5 - bow.Normali.Z * 0.1);
+            if (where.DistanceTo(stand) < 0.45) return;
+            var to = body.LocalToWorld(stand);
+            by.Entity.TeleportToDouble(to.X, to.Y, to.Z);
         }
 
         static bool BlockGivesWay(Block b) => b == null || b.Id == 0 || b.IsLiquid() || b.Replaceable >= 6000;
@@ -988,6 +1034,8 @@ namespace SledWerks
             team.Driver = null;
             team.DriverWasOnline = false;
             team.SteerDir = 0;
+            team.Pace = 0;
+            if (atlas?.GetBody(team.BodyId) is { } sled) SetBrake(team, sled, true);
             if (notify?.ConnectionState == EnumClientState.Playing) net?.SendPacket(new SledStatusPacket { Driving = false }, notify);
         }
 
@@ -1037,6 +1085,7 @@ namespace SledWerks
             if (body == null) return null;
             var team = GetOrCreateTeam(body);
             if (braked.HasValue) SetBrake(team, body, braked.Value);
+            else if (pace > 0 && team.Braked && !team.SnowHooked) SetBrake(team, body, false);
             team.Pace = team.Braked ? 0 : GameMath.Clamp(pace, 0, 3);
             team.SteerDir = Math.Sign(steerDir);
             if (headingRad.HasValue && double.IsFinite(headingRad.Value))
@@ -1179,11 +1228,57 @@ namespace SledWerks
             for (int i = 0; i < orphanBuf.Count; i++) atlas.RemoveRope(orphanBuf[i]);
         }
 
+        /// <summary>Generations after which there is nothing left to gain. From the tenth on the game itself calls a wolf tame.</summary>
+        public const int BestGeneration = 10;
+
+        /// <summary>From 0 for a wild one to 1 for the tenth generation.</summary>
+        static double Bred(int generation) => GameMath.Clamp(generation / (double)BestGeneration, 0.0, 1.0);
+
+        /// <summary>How well it pulls and lasts: 85 percent for a wild one raised by hand, 115 percent for the tenth generation.</summary>
+        static double Vigour(int generation) => 0.85 + 0.30 * Bred(generation);
+
+        /// <summary>How far ahead of the sled a pair runs. The first pair needs this much rope, every further pair 2.2 blocks more.</summary>
+        static double RowLength(int row) => 2.8 + row * 2.2;
+
+        /// <summary>
+        /// A rope from RopeWerks between a harnessed animal and a sled is a towline like any other. The first free place in the team is its own,
+        /// and as much of the rope is let out as that place needs. A rope that is too short leaves the animal running beside the pair behind.
+        /// </summary>
+        void GiveRopesTheirPlaces()
+        {
+            foreach (var r in atlas.Ropes.ToList())
+            {
+                if (r.Spec?.Kind?.StartsWith("ropewerks:coil-", StringComparison.Ordinal) != true || TryParseGangNote(r.Note, out _, out _)) continue;
+                bool aEnt = r.A.Tie == RopeTie.Entity && r.B.Tie == RopeTie.Body, bEnt = r.B.Tie == RopeTie.Entity && r.A.Tie == RopeTie.Body;
+                if (!aEnt && !bEnt) continue;
+                Guid bid = aEnt ? r.B.BodyId : r.A.BodyId;
+                if (atlas.GetBody(bid) is not { } body || !body.Tags.ContainsKey(SledTag)) continue;
+                if (sapi.World.GetEntityById(aEnt ? r.A.EntityId : r.B.EntityId) is not { Alive: true } ent || !ent.WatchedAttributes.GetBool(AttrHarnessed)) continue;
+                var used = new bool[MaxGanglineAnimals]; int count = 0;
+                foreach (var o in atlas.Ropes)
+                {
+                    if (!((o.A.Tie == RopeTie.Body && o.A.BodyId == bid) || (o.B.Tie == RopeTie.Body && o.B.BodyId == bid)) || !TryParseGangNote(o.Note, out int ur, out int us)) continue;
+                    used[ur * 2 + (us < 0 ? 0 : 1)] = true; count++;
+                }
+                var near = sapi.World.NearestPlayer(ent.Pos.X, ent.Pos.Y, ent.Pos.Z) as IServerPlayer;
+                if (near?.Entity == null || near.Entity.Pos.DistanceTo(ent.Pos) > 12) near = null;
+                int slot = Array.IndexOf(used, false);
+                if (slot < 0) { Tell(near, "gangline-full"); continue; }
+                int row = slot / 2, side = (slot & 1) == 0 ? -1 : 1;
+                string place = FormattableString.Invariant($"gang:row={row};side={side}");
+                r.Note = string.IsNullOrEmpty(r.Note) ? place : r.Note + ";" + place;
+                atlas.SetRopeLength(r.Id, Math.Min(RowLength(row), r.Full), r.Full);
+                if (r.Full < RowLength(row) - 0.05) Tell(near, "towrope-short", r.Full.ToString("0.#"), RowLength(row).ToString("0.#"));
+                else Tell(near, "gangline-hitched", row + 1, Lang.GetL(near?.LanguageCode ?? "en", side < 0 ? "sledwerks:sled-side-left" : "sledwerks:sled-side-right"), count + 1);
+            }
+        }
+
         void RefreshTopology()
         {
             if (atlas == null || sapi == null) return;
             topologyDirty = false;
             CleanOrphans();
+            GiveRopesTheirPlaces();
             var ropes = atlas.Ropes;
             var bodies = atlas.GetAllBodies();
             lastRopeCount = ropes.Count;
@@ -1244,6 +1339,9 @@ namespace SledWerks
                 for (int i = 0; i < t.Traces.Count; i++)
                     if (t.Traces[i].GangRow == maxRow && t.Traces[i].Generation > leadGen) leadGen = t.Traces[i].Generation;
                 t.LeadGeneration = leadGen;
+                bool alongX = body.Tags.TryGetValue(SledBowTag, out var bow) && bow is "east" or "west";
+                var cells = body.GetBlockPositions();
+                if (cells is { Count: > 0 }) t.HalfWidth = (cells.Max(c => alongX ? c.Z : c.X) - cells.Min(c => alongX ? c.Z : c.X) + 1) * 0.5;
             }
 
             foreach (var bid in teams.Keys.ToList())
@@ -1351,6 +1449,7 @@ namespace SledWerks
                 refreshCooldown = 1.0;
                 RefreshTopology();
             }
+            Leading.Update(sapi, atlas.Ropes);
             if (teams.Count == 0) return;
 
             foreach (var t in teams.Values.ToList())
@@ -1394,7 +1493,7 @@ namespace SledWerks
                     {
                         t.DistractCooldown = 0.5;
                         t.DistractRad = 0;
-                        if (t.LeadGeneration < 5)
+                        if (t.LeadGeneration < BestGeneration)
                         {
                             var leadLink = t.Traces[^1];
                             if (sapi.World.GetEntityById(leadLink.EntityId) is { Alive: true } leadEnt)
@@ -1413,7 +1512,7 @@ namespace SledWerks
                                     {
                                         double toPrey = Math.Atan2(nearest.Pos.Z - leadEnt.Pos.Z, nearest.Pos.X - leadEnt.Pos.X);
                                         double diff = WrapRad(toPrey - t.HeadingRad);
-                                        double scale = t.LeadGeneration <= 2 ? 0.55 : t.LeadGeneration == 3 ? 0.25 : 0.10;
+                                        double scale = 0.55 * (1.0 - Bred(t.LeadGeneration));
                                         t.DistractRad = GameMath.Clamp(diff * scale, -0.35, 0.35);
                                     }
                                 }
@@ -1535,7 +1634,7 @@ namespace SledWerks
             var ba = sapi.World.BlockAccessor;
 
             team.BlockedGap = false;
-            double obey = team.LeadGeneration >= 5 ? 1.0 : team.LeadGeneration == 4 ? 0.94 : team.LeadGeneration == 3 ? 0.86 : 0.74;
+            double obey = 0.74 + 0.26 * Bred(team.LeadGeneration);
             // Longer multi-pair ganglines sweep wider arcs so the team never snaps 90 deg and jackknifes the runners
             double effTurnRadius = Math.Max(minTurnRadius, 2.0 + 0.55 * liveCount);
             if (team.SteerDir != 0 && !team.Braked)
@@ -1603,7 +1702,7 @@ namespace SledWerks
             double perpX = -dirZ, perpZ = dirX;
             double vBodyAlong = body.LinearVelocity.X * dirX + body.LinearVelocity.Z * dirZ;
             double totalPullN = 0, minStam = 1.0;
-            bool anyRecover = false;
+            bool anyRecover = false, lining = false;
 
             for (int idx = 0; idx < team.Traces.Count; idx++)
             {
@@ -1655,7 +1754,7 @@ namespace SledWerks
                 double targetSpeed = effPace == 1 ? spec.WalkSpeed : effPace == 2 ? spec.TrotSpeed : spec.CanterSpeed;
                 double burstShare = GameMath.Clamp((stam - 0.05) / 0.25, 0.0, 1.0);
                 double hungerMul = HungerFactor(ent, link, dt, ropeN / Math.Max(1.0, spec.SustainedPullN));
-                double maxPullN = (spec.SustainedPullN + (spec.BurstPullN - spec.SustainedPullN) * burstShare) * hungerMul;
+                double maxPullN = (spec.SustainedPullN + (spec.BurstPullN - spec.SustainedPullN) * burstShare) * hungerMul * Vigour(link.Generation);
                 if (stam < 0.20) targetSpeed *= 0.60 + 0.40 * (stam / 0.20);
                 targetSpeed *= hungerMul;
 
@@ -1667,6 +1766,29 @@ namespace SledWerks
                 double refZ = link.GangRow >= 0 ? pBody.Z : body.Position.Z;
                 double curLat = (animX - refX) * perpX + (animZ - refZ) * perpZ;
                 double latV = GameMath.Clamp((laneOffset - curLat) * (link.GangRow >= 0 ? 2.2 : 1.4), -1.8, 1.8);
+
+                // Before a team can pull it has to stand in front of the sled. One that is still beside or behind it runs past, on a rope let out as far as that takes, and the others wait for it.
+                if (link.GangRow >= 0)
+                {
+                    double ahead = dxH * dirX + dzH * dirZ, place = Math.Min(RowLength(link.GangRow), r.Full);
+                    if (ahead < Math.Min(1.0, place * 0.4))
+                    {
+                        lining = true;
+                        if (dist > r.Length - 0.3 && r.Full > r.Length + 0.05) atlas.SetRopeLength(r.Id, Math.Min(r.Full, dist + 0.8), r.Full);
+                        double clear = team.HalfWidth + 0.65, passLat = GameMath.Clamp((link.GangSide * clear - curLat) * 3.0, -2.2, 2.2);
+                        double passV = Math.Abs(curLat) > clear - 0.3 || ahead > 0.3 ? Math.Max(0.0, vBodyAlong) + 2.4 : Math.Max(0.0, vBodyAlong) + 0.2;
+                        double px = dirX * passV + perpX * passLat, pz = dirZ * passV + perpZ * passLat, ease = Math.Min(1.0, 10.0 * dt);
+                        agent?.Controls.WalkVector.Set(px / 135.0, 0, pz / 135.0);
+                        ent.Pos.Motion.X += (px / 60.0 - ent.Pos.Motion.X) * ease;
+                        ent.Pos.Motion.Z += (pz / 60.0 - ent.Pos.Motion.Z) * ease;
+                        ent.Attributes?.SetDouble("atlasPullFx", 0);
+                        ent.Attributes?.SetDouble("atlasPullFz", 0);
+                        ent.Attributes?.SetBool("atlasSimValid", false);
+                        continue;
+                    }
+                    if (r.Length > place + 0.05 && dist < r.Length - 0.1 && r.Spec?.Kind != GanglineKind) atlas.SetRopeLength(r.Id, Math.Max(place, dist + 0.05), r.Full);
+                    if (team.LiningOut) targetSpeed = Math.Min(targetSpeed, 0.8);
+                }
 
                 double vAnimX = ent.Pos.Motion.X * 60.0, vAnimZ = ent.Pos.Motion.Z * 60.0;
                 double slackLeft = r.Length - dist;
@@ -1764,7 +1886,7 @@ namespace SledWerks
                     if (effortN > spec.SustainedPullN * 1.05)
                     {
                         double overload = (effortN - spec.SustainedPullN) / Math.Max(1.0, spec.BurstPullN - spec.SustainedPullN);
-                        double drain = (0.35 + 0.65 * Math.Min(1.5, overload)) / Math.Max(5.0, spec.StaminaSec);
+                        double drain = (0.35 + 0.65 * Math.Min(1.5, overload)) / Math.Max(5.0, spec.StaminaSec * Vigour(link.Generation));
                         stam = Math.Max(0.0, stam - drain * dt);
                         WriteStamina(ent, link, stam);
                         anyRecover = true;
@@ -1784,6 +1906,7 @@ namespace SledWerks
                 }
                 if (stam < minStam) minStam = stam;
             }
+            team.LiningOut = lining;
             team.LastPullN = totalPullN;
             team.MinStamina = minStam;
             team.NeedsRecovery = anyRecover;

@@ -277,6 +277,7 @@ namespace SledRobot
         {
             "runner" => TestRunnerPhysics(),
             "mvp" => TestMvp(),
+            "small" => TestSmall(),
             "team" => TestFullTeam(),
             "restart_a" => TestRestartBefore(),
             "restart_b" => TestRestartAfter(),
@@ -289,6 +290,76 @@ namespace SledRobot
         // ============================================================
         // P01: Atlas Core Layer-0 Directional Runner Friction
         // ============================================================
+        /// <summary>The small sled: it stays where it was left, and rope from RopeWerks hitches a team to it.</summary>
+        IEnumerable<double> TestSmall()
+        {
+            ClearWorld();
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos;
+            int ox = sp.X + 8, oz = sp.Z + 16;
+            foreach (var w in EnsureChunks(ox - 40, ox + 72, 10, oz - 8, oz + 40)) yield return w;
+            int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(ox, 0, oz, 0)));
+            BuildPad(ox - 40, ox + 64, ty, oz - 6, oz + 24, "game:snowblock");
+            BuildPad(ox - 40, ox + 64, ty, oz + 25, oz + 34, "game:lakeice");
+            yield return 0.15;
+            ISubGridBody Small(int x, int z)
+            {
+                var ba = sapi.World.BlockAccessor;
+                int Id(string code) => sapi.World.GetBlock(new AssetLocation(code)).Id;
+                ba.SetBlock(Id("sledwerks:sledhandlebar-low-east"), new BlockPos(x, ty + 1, z, 0));
+                ba.SetBlock(Id("sledwerks:sledbed-iron-bed-east"), new BlockPos(x + 1, ty + 1, z, 0));
+                ba.SetBlock(Id("sledwerks:sledbed-iron-bow-east"), new BlockPos(x + 2, ty + 1, z, 0));
+                return sleds.LaunchSled(null, new BlockPos(x, ty + 1, z, 0), out var made) ? made : null;
+            }
+            var snow = Small(ox, oz); var ice = Small(ox, oz + 28); var wide = Small(ox + 20, oz + 8);
+            Check("a small sled is one block wide and light", snow != null && ice != null && snow.BlockCount == 3 && snow.Mass < 90, $"{snow?.BlockCount} blocks, {snow?.Mass:0} kg");
+            if (snow == null || ice == null || wide == null) yield break;
+            yield return 1.5;
+            var all = new[] { snow, ice }; var from = all.Select(b => b.Position.Clone()).ToArray();
+            foreach (var b in all) b.Wake();
+            yield return 12;
+            double Moved(int n) => Math.Sqrt(Math.Pow(all[n].Position.X - from[n].X, 2) + Math.Pow(all[n].Position.Z - from[n].Z, 2));
+            var air = sapi.World.BlockAccessor.GetWindSpeedAt(new Vec3d(ox, ty + 3, oz));
+            Check("an empty sled stays where it was left in the wind", Moved(0) < 0.1 && Moved(1) < 0.1, $"in 12 s: {Moved(0):0.00} blocks on snow, {Moved(1):0.00} on ice; wind {air.X:0.00}/{air.Z:0.00}");
+            // somebody bumps into both of them. Control: the one on the ice has its claw up.
+            sleds.CommandTeam(ice.Id, pace: 0, braked: false); from = all.Select(b => b.Position.Clone()).ToArray(); foreach (var b in all) { b.Wake(); b.LinearVelocity = new Vec3d(1.2, 0, 0); } yield return 4;
+            Check("the claw is down while nobody holds the bar", snow.GetSignal("brake") > 0.5 && Moved(0) < 0.3, $"{Moved(0):0.00} blocks after a push");
+            Check("with the claw up the same push sends it off", Moved(1) > 1, $"{Moved(1):0.00} blocks on ice in 4 s");
+
+            // whoever walks into the side of it keeps the ground under their feet, from every side
+            double sunk = 0; int walkers = 0;
+            foreach (var (fx, fz, gx, gz) in new[] { (1.5, 2.6, 0.0, -1.0), (0.4, -1.6, 0.0, 1.0), (4.6, .5, -1.0, 0.0), (2.4, 2.6, -.3, -1.0) })
+            {
+                var c = snow.LocalToWorld(new Vec3d(fx, 0, fz)); var walker = SpawnAnimal("game:wolf-eurasian-adult-female", c.X, ty + 1.1, c.Z, 3); sleds.TryHarness(null, walker, null); yield return .8;
+                double floor = walker.Pos.Y, low = floor; for (int k = 0; k < 50; k++) { walker.Pos.Motion.X = gx * .045; walker.Pos.Motion.Z = gz * .045; yield return .05; low = Math.Min(low, walker.Pos.Y); }
+                sunk = Math.Max(sunk, floor - low); if (floor - low < .1) walkers++; walker.Die(EnumDespawnReason.Removed);
+            }
+            Check("whoever walks into the sled keeps the ground under their feet", walkers == 4, $"{walkers} of 4, the deepest sank {sunk:0.00} blocks");
+
+            // rope from RopeWerks: the order of tying gives the places, the length of the rope sets how far ahead a pair can run
+            var coil = sapi.World.GetItem(new AssetLocation("ropewerks:coil-flax")); var a = coil?.Attributes?["rope"];
+            var spec = new RopeSpec { Kind = "ropewerks:coil-flax", Texture = a?["texture"].AsString("") ?? "", Thickness = .07, KgPerBlock = a?["kg"].AsDouble(.35) ?? .35, Breaks = (a?["tons"].AsDouble(4) ?? 4) * 9810, Stretch = .08, Grip = RopeGrip.Rope };
+            var pack = new List<EntityAgent>();
+            // in harness a wolf waits, whatever runs about in front of it
+            var idle = SpawnAnimal("game:wolf-eurasian-adult-male", ox + 10, ty + 1.1, oz + 16, 3); var free = SpawnAnimal("game:wolf-eurasian-adult-male", ox + 10, ty + 1.1, oz + 20, 3); sleds.TryHarness(null, idle, null);
+            var hares = new[] { SpawnAnimal("game:hare-arctic-adult-male", ox + 14, ty + 1.1, oz + 16), SpawnAnimal("game:hare-arctic-adult-male", ox + 14, ty + 1.1, oz + 20) }; var idleAt = idle.Pos.XYZ; var freeAt = free.Pos.XYZ; double roamed = 0, strayed = 0;
+            for (int k = 0; k < 80; k++) { yield return .25; strayed = Math.Max(strayed, idle.Pos.XYZ.DistanceTo(idleAt)); roamed = Math.Max(roamed, free.Pos.XYZ.DistanceTo(freeAt)); }
+            Check("a wolf in harness waits where it stands, with a hare in sight", idle.Alive && strayed < 1, $"{strayed:0.0} blocks in 20 s; one without a harness went {roamed:0.0} blocks");
+            foreach (var e in hares.Append(idle).Append(free)) e.Die(EnumDespawnReason.Removed);
+            for (int n = 0; n < 6; n++)
+            {
+                var wolf = SpawnAnimal("game:wolf-eurasian-adult-" + (n % 2 == 0 ? "male" : "female"), ox + 25 + n / 2 * 2, ty + 1.1, oz + 8 + (n % 2 == 0 ? -.8 : 1.8), 3);
+                sleds.TryHarness(null, wolf, null); pack.Add(wolf); yield return .1;
+                atlas.AddRope(spec, RopeEnd.ToBody(wide.Id, new Vec3d(2.95, .35, .5), new BlockPos(2, 0, 0, 0)), RopeEnd.ToEntity(wolf.EntityId, new Vec3d(0, .65, 0), 0), n == 5 ? 4 : 6, n == 5 ? 4 : 10); yield return .3;
+            }
+            yield return 1;
+            var team = sleds.GetTeam(wide.Id); var got = team?.Traces.Select(t => (t.GangRow, t.GangSide, Long: atlas.GetRope(t.RopeId)?.Length ?? 0)).ToList() ?? new();
+            Check("each rope gives its wolf a place of its own", got.Count == 6 && got.Select(g => (g.GangRow, g.GangSide)).Distinct().Count() == 6 && got.All(g => g.GangRow >= 0), string.Join(", ", got.Select(g => $"pair {g.GangRow + 1} {(g.GangSide < 0 ? "left" : "right")} {g.Long:0.0}")));
+            Check("a rope is let out as far as its pair needs, and never beyond its end", got.Count == 6 && got.Count(g => Math.Abs(g.Long - (2.8 + 2.2 * g.GangRow)) < .3) == 5 && got.Count(g => Math.Abs(g.Long - 4) < .1) == 1, "the last one was only 4 blocks long");
+            var start = wide.Position.Clone(); sapi.Logger.Notification("[sledtest]   at the start the sled is {0:0.0} from where it was built, wolves {1}", wide.Position.X - ox - 21.5, string.Join(" ", pack.Select(w => FormattableString.Invariant($"{w.Pos.X - wide.Position.X:0.0}/{w.Pos.Z - wide.Position.Z:0.0}")))); sleds.CommandTeam(wide.Id, pace: 2, headingRad: 0.0); double top = 0; for (int k = 0; k < 40; k++) { yield return .2; top = Math.Max(top, Math.Sqrt(Math.Pow(wide.LinearVelocity.X, 2) + Math.Pow(wide.LinearVelocity.Z, 2))); if (k % 5 == 4) sapi.Logger.Notification("[sledtest]   {0:0.0} s: sled {1:0.0}/{2:0.0} at {3:0.0} b/s, tilt {4:0.00}, wolves {5}", (k + 1) * .2, wide.Position.X - start.X, wide.Position.Z - start.Z, wide.LinearVelocity.Length(), wide.LocalToWorld(new Vec3d(0, 1, 0)).Y - wide.LocalToWorld(new Vec3d()).Y, string.Join(" ", pack.Select(w => FormattableString.Invariant($"{w.Pos.X - wide.Position.X:0.0}/{w.Pos.Z - wide.Position.Z:0.0}")))); }
+            Check("and the team pulls the sled away", wide.Position.X - start.X > 15 && Math.Abs(wide.Position.Z - start.Z) < 4, $"{wide.Position.X - start.X:0.0} blocks in 8 s, {top:0.0} blocks/s at most, {wide.Position.Z - start.Z:0.0} to the side");
+            sleds.CommandTeam(wide.Id, pace: 0, braked: true); yield return 2;
+        }
+
         IEnumerable<double> TestRunnerPhysics()
         {
             ClearWorld();
