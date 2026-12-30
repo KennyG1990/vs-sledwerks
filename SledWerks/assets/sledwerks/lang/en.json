@@ -95,7 +95,7 @@
  "hb-sledstern-use-title": "Driving a sled",
  "hb-sledstern-use-text": "Right-click the handlebar to step on and drive: W steps the pace up, S steps it down while you drag a foot in the snow, A/D steers the lead pair, Shift steps on the claw brake. Right-click again to let go; the claw then holds the sled. Sneak + right-click when stopped parks it back into blocks. Full guide: <a href=\"handbook://sledwerks-dogsleds\">SledWerks — Wolf and dog sleds</a>.",
  "towrope-short": "This rope is {0} blocks long. The next pair needs {1} blocks to run in front of the others.",
-  "towrope-behind": "One of your team is behind the sled, and its rope is too short to get round. That takes {0} blocks of rope.",
+  "towrope-behind": "One of your team is behind the sled on a short rope, and the others hold back for it. With {0} blocks of rope it gets round easily.",
  "block-sledbag-side-*": "Sled side bag",
  "block-sledbag-back-*": "Sled back bag",
  "blockdesc-sledbag-side-*": "A small bag for four stacks. It hangs on the side rail of a sled bed, or lies on the ground.",
