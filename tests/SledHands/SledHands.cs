@@ -95,14 +95,28 @@ namespace SledHands
         }
         IEnumerable<double> Click() { mouse.Invoke(game, new object[] { EnumMouseButton.Right, true }); yield return .12; mouse.Invoke(game, new object[] { EnumMouseButton.Right, false }); yield return .5; }
         IEnumerable<double> Tap(string key) { Key(key, true); yield return .12; Key(key, false); yield return .3; }
+        /// <summary>Where to walk next to get to a place: straight there, or to a corner a block off the sled when that stands in between.</summary>
+        Vec3d Round(Vec3d to, out bool clear)
+        {
+            clear = true; var sled = Seat; if (sled == null) return to; var cells = sled.GetBlockPositions().ToList(); if (cells.Count == 0) return to;
+            double x0 = cells.Min(c => c.X), x1 = cells.Max(c => c.X) + 1, z0 = cells.Min(c => c.Z), z1 = cells.Max(c => c.Z) + 1; Vec3d me = sled.WorldToLocal(Me.Pos.XYZ), t = sled.WorldToLocal(new Vec3d(to.X, Me.Pos.Y, to.Z));
+            double Far(Vec3d a, Vec3d b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+            // A player is .6 wide. The last bit of the way does not count: whoever is to be reached may lean against the sled.
+            bool Free(Vec3d a, Vec3d b) { double d = Far(a, b), end = ReferenceEquals(b, t) ? d - .6 : d; for (double s = .1; s < end; s += .1) { double x = a.X + (b.X - a.X) * s / d, z = a.Z + (b.Z - a.Z) * s / d; if (x > x0 - .28 && x < x1 + .28 && z > z0 - .28 && z < z1 + .28) return false; } return true; }
+            if (clear = Free(me, t)) return to;
+            var corners = new[] { new Vec3d(x0 - 1, me.Y, z0 - 1), new Vec3d(x1 + 1, me.Y, z0 - 1), new Vec3d(x1 + 1, me.Y, z1 + 1), new Vec3d(x0 - 1, me.Y, z1 + 1) };
+            double Rest(int c, int more) => Free(corners[c], t) ? Far(corners[c], t) : more == 0 ? 1e9 : Math.Min(Far(corners[c], corners[(c + 1) % 4]) + Rest((c + 1) % 4, more - 1), Far(corners[c], corners[(c + 3) % 4]) + Rest((c + 3) % 4, more - 1));
+            int best = -1; double least = 1e8; for (int c = 0; c < 4; c++) { double d = Far(me, corners[c]); if (d < .4 || !Free(me, corners[c])) continue; d += Rest(c, 2); if (d < least) (best, least) = (c, d); }
+            return best < 0 ? to : sled.LocalToWorld(corners[best]);
+        }
         IEnumerable<double> Walk(Func<Vec3d> to, bool jump = false, double near = .35)
         {
             var was = Me.Pos.XYZ; bool left = true;
-            for (int i = 0; i < 300; i++)
+            for (int i = 0; i < 400; i++)
             {
                 // against something: a step aside, now to one side and now to the other
                 if (i % 30 == 29) { if (was.DistanceTo(Me.Pos.XYZ) < .3) { string side = left ? "walkleft" : "walkright"; left = !left; Key(side, true); yield return .5; Key(side, false); } was = Me.Pos.XYZ; }
-                var t = to(); double dx = t.X - Me.Pos.X, dz = t.Z - Me.Pos.Z; if (Math.Sqrt(dx * dx + dz * dz) < near) break; Look(new Vec3d(t.X, Me.Pos.Y + Me.LocalEyePos.Y - .3, t.Z)); Key("walkforward", true); Key("jump", jump); yield return .02;
+                var t = to(); double dx = t.X - Me.Pos.X, dz = t.Z - Me.Pos.Z; var by = Round(t, out bool clear); if (clear && Math.Sqrt(dx * dx + dz * dz) < near) break; t = by; Look(new Vec3d(t.X, Me.Pos.Y + Me.LocalEyePos.Y - .3, t.Z)); Key("walkforward", true); Key("jump", jump); yield return .02;
             }
             Key("walkforward", false); Key("jump", false); yield return .3;
         }
@@ -259,7 +273,7 @@ namespace SledHands
                 for (int i = 0; i < 100 && !Seen(); i++) { Look(Where().Add(0, i % 40 < 20 ? .6 : .35, 0)); yield return .01; }
                 if (Seen()) break; string side = go % 2 == 0 ? "walkleft" : "walkright"; Key(side, true); yield return .35 * (go + 1); Key(side, false); yield return .1;          // another one stands in between: a step to the side, and not a click on the wrong one
             }
-            if (!Seen()) Log($"  missed it: {Where().DistanceTo(Me.Pos.XYZ):0.0} away, looking at {capi.World.Player.CurrentEntitySelection?.Entity?.Code?.Path ?? capi.World.Player.CurrentBlockSelection?.Block?.Code?.Path ?? "nothing"}, {frames.Rate:0} pictures a second");
+            if (!Seen()) Log($"  missed it: {Where().DistanceTo(Me.Pos.XYZ):0.0} away, {(Seat is { } s ? $"on the sled's grid the player at {s.WorldToLocal(Me.Pos.XYZ).X:0.0}/{s.WorldToLocal(Me.Pos.XYZ).Z:0.0} and the animal at {s.WorldToLocal(Where()).X:0.0}/{s.WorldToLocal(Where()).Z:0.0}," : "")} looking at {capi.World.Player.CurrentEntitySelection?.Entity?.Code?.Path ?? capi.World.Player.CurrentBlockSelection?.Block?.Code?.Path ?? "nothing"}, {frames.Rate:0} pictures a second");
             if (!Seen()) yield break;
             foreach (var w in Click()) yield return w; bool Seen() => capi.World.Player.CurrentEntitySelection?.Entity?.EntityId == q.EntityId;
         }
