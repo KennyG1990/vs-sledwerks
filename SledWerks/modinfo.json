@@ -8,7 +8,7 @@
   "side": "Universal",
   "dependencies": {
     "game": "1.22.8",
-    "atlasphysics": "0.3.0-rc.11",
+    "atlasphysics": "0.3.0-rc.12",
     "ropewerks": "0.1.0-rc.10"
   }
 }
