@@ -60,6 +60,7 @@ A stronger rope holds a harder knock. What a rope bears depends on what it is ma
 - **Teams of 2 to 8:** Eight wolves comfortably pull a musher and 400–500 kg of cargo across snow faster than sprinting.
 - **Lead pair matters:** The front pair steers. A young generation turns wide and is drawn to hares and other game, the tenth ignores them.
 - **Terrain matters:** Snow gives swift straight glide and crisp carving; ice is faster with wider drift; bare soil drags sleds to a stop.
+- **A frozen lake is a road with a limit:** The ice is as thick as the winter so far has made it. 10 cm carry 350 kg on one spot, 20 cm carry 1400. Chop a hole and you know how thick it is. When she is getting too heavy, you hear it first. Then you see white lines run out from under the runners. After that you are swimming.
 - **Living animals:** Animals consume stamina and hunger when worked hard, and refuse harnesses while young or wild.
 - **Server-first performance:** Full 8-animal team targets `< 1 ms/tick` active and sleeps at rest.
 
@@ -80,7 +81,7 @@ python tools/build.py
 python tools/test.py all
 ```
 
-`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse.
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `ice`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse.
 
 ## Direction & Tracking
 

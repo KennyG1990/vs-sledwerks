@@ -84,7 +84,8 @@ def make_server_dir(prefix: str, mod_zips):
     cfg_path = data / "serverconfig.json"
     cfg = json.loads(cfg_path.read_text("utf-8-sig"))
     cfg.update(AdvertiseServer=False, Ip="127.0.0.1", Port=port, Upnp=False, WhitelistMode=1)
-    cfg["WorldConfig"].update(WorldName="SledTest", PlayStyle="creativebuilding", WorldType="superflat")
+    # always the same world, with a cold winter: rolled anew each time it is sometimes eleven degrees warm, and then a lake has no ice
+    cfg["WorldConfig"].update(WorldName="SledTest", PlayStyle="creativebuilding", WorldType="superflat", Seed=os.environ.get("SEED", "42"))
     cfg_path.write_text(json.dumps(cfg, indent=2), "utf-8")
     (data / "Mods").mkdir(exist_ok=True)
     for z in mod_zips:
@@ -248,10 +249,10 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "restart", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "bags", "ice", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "restart", "standalone", "interop", "all"])
     p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
     args = p.parse_args()
-    modes = ["runner", "small", "bags", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    modes = ["runner", "small", "bags", "ice", "mvp", "team", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
     parts = []
     for m in modes:
         parts += ["habits", "stops", "stumbles", "behind", "turns", "teamrun"] if m == "team" else [m]

@@ -1,5 +1,5 @@
 """Play the sled in the real game window (the dev editor without a screen), with keys and mouse. Needs the vs-live repository beside this one, or VS_LIVE that says where it is.
-Usage: hands.py pup,dogs ZIP... (also sled: a bred team, breed: from two wild ones), one after the other in the same world (the mod ZIPs to play with; Sled Hands is built and added here). SIZE=1280x720 and SLED_FILM=1 are optional."""
+Usage: hands.py pup,dogs ZIP... (also sled: a bred team, breed: from two wild ones, freight: the wide sled, bags: with bags, ice: over a lake), one after the other in the same world (the mod ZIPs to play with; Sled Hands is built and added here). SIZE=1280x720 and SLED_FILM=1 are optional."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time, uuid, zipfile
 from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]; ROOT = Path(os.environ.get("VS_LIVE") or REPO.parent / "vs-live"); T = REPO / "run/hands"; T.mkdir(parents=True, exist_ok=True); GAME = Path(os.environ["APPDATA"]) / "Vintagestory"

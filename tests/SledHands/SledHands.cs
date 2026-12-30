@@ -70,7 +70,7 @@ namespace SledHands
             // A window without a screen never holds the mouse. For the player's hands it has to look as if it did.
             harmony = new Harmony("sledhands"); var clicks = AccessTools.TypeByName("Vintagestory.Client.NoObf.SystemMouseInWorldInteractions"); foreach (var name in new[] { "OnFinalizeFrame", "OnGameTick" }) harmony.Patch(AccessTools.Method(clicks, name), prefix: new HarmonyMethod(typeof(Hands), nameof(ClicksReachTheWorld)));
             harmony.Patch(AccessTools.Method("Vintagestory.Client.NoObf.SystemPlayerControl:SendServerPackets"), prefix: new HarmonyMethod(typeof(Hands), nameof(KeysReachThePlayer))); harmony.Patch(AccessTools.PropertyGetter(capi.Input.GetType(), "MouseGrabbed"), postfix: new HarmonyMethod(typeof(Hands), nameof(HoldsTheMouse)));
-            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : Sled((string)a[0] is "dogs" or "bags" or "freight", (string)a[0] == "freight", (string)a[0] == "bags")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
+            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : Sled((string)a[0] is "dogs" or "bags" or "freight" or "ice", (string)a[0] == "freight", (string)a[0] == "bags", (string)a[0] == "ice")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
         }
         public override void Dispose() { harmony?.UnpatchAll("sledhands"); me = null; }
         static void HoldsTheMouse(ref bool __result) { if (me?.run != null) __result = true; }
@@ -135,7 +135,7 @@ namespace SledHands
         }
 
         /// <summary>A sled from nothing but parts in the hand, four wolves with minds of their own, and a run over the snow.</summary>
-        IEnumerable<double> Sled(bool raised, bool freight = false, bool bags = false)
+        IEnumerable<double> Sled(bool raised, bool freight = false, bool bags = false, bool ice = false)
         {
             yield return 2; Tidy(); foreach (var w in Server(() => { var c = Yard.Sapi.World.Calendar; c.Add((float)GameMath.Mod(11 - c.HourOfDay, c.HoursPerDay)); })) yield return w;
             int x0 = (int)Me.Pos.X + 4, z0 = (int)Me.Pos.Z, y = 0; bool there = false; EntityAgent[] wolves = null;
@@ -144,6 +144,7 @@ namespace SledHands
                 else Give(("sledwerks:sledbed-iron-bed-north", 2), ("sledwerks:sledhandlebar-low-north", 1), (null, 0), ("sledwerks:sledharness", 2), ("sledwerks:sledharness", 2), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1)); ((IServerPlayer)Yard.Sapi.World.AllOnlinePlayers[0]).Entity.TeleportToDouble(x0 - 2.5, y + 1.1, z0 + 1.5); })) yield return w; yield return 3;
 
             Log($"snow under the feet: {Yard.Sapi.World.BlockAccessor.GetBlock(new BlockPos(x0, y, z0, 0)).Code}, {capi.World.BlockAccessor.GetClimateAt(new BlockPos(x0, y, z0, 0), EnumGetClimateMode.NowValues)?.Temperature:0} degrees, player {Me.Pos.Y - y - 1:0.00} above it");
+            if (ice) foreach (var w in Hole(x0, y, z0)) yield return w;
             // build it: two rows of runners, the deck across them, the handlebar at the back
             int g0 = y + 1; Vec3d At(double x, double up, double z) => new(x0 + x, g0 + up, z0 + z); int Placed(string part) { int n = 0; Yard.Sapi.World.BlockAccessor.WalkBlocks(new BlockPos(x0 - 2, g0, z0 - 2, 0), new BlockPos(x0 + 5, g0 + 3, z0 + 5, 0), (b, _, _, _) => { if (b.Code?.Domain == "sledwerks" && b.Code.Path.StartsWith(part)) n++; }); return n; }
             WatchTheGround(g0); foreach (var w in Walk(() => At(-1.4, 0, 1.5))) yield return w;
@@ -225,6 +226,7 @@ namespace SledHands
             // the ride
             foreach (var w in Take(9)) yield return w; foreach (var spot in new[] { new Vec3d(-2, 0, -3), new Vec3d(-1.5, 0, mid) }) foreach (var w in Walk(() => Out(spot))) yield return w; for (int i = 0; i < 60 && !Aim().Contains("handlebar"); i++) { Look(Out(helm)); yield return .05; } Log($"back of the sled: looking at {Aim()}, standing at {In(Me.Pos.XYZ)}"); foreach (var w in Click()) yield return w; yield return 1.5; string Uid() => Sleds.GetTeam(sled.Id)?.DriverUid;
             var stands = In(Me.Pos.XYZ); Check("a right-click takes the handlebar and puts the player on the sled", Uid() == capi.World.Player.PlayerUID && Math.Abs(stands.X - .4) < .5 && Math.Abs(stands.Z - mid) < .4 && stands.Y > .1, $"driver {(Uid() == null ? "nobody" : "the player")}, standing at {In(Me.Pos.XYZ)} on the sled"); Look(Out(new Vec3d(9, 0, mid))); yield return .2; foreach (var w in Shot("s3-at-the-handlebar", true)) yield return w; foreach (var w in Tap("cyclecamera")) yield return w;
+            if (ice) { foreach (var w in OverTheLake(sled, wolves, x0, y, z0)) yield return w; yield break; }
             string film = Environment.GetEnvironmentVariable("SLED_FILM"); if (film != null) tape.Start(film, capi.Render.FrameWidth, capi.Render.FrameHeight);
             var from = sled.Position.Clone(); double fast = 0, far = 0; for (int k = 0; k < 3; k++) foreach (var w in Tap("walkforward")) yield return w;
             for (double t = 0; t < 14; t += .25) { yield return .25; fast = Math.Max(fast, Flat(sled.LinearVelocity)); far = Math.Max(far, wolves.Max(q => q.Pos.DistanceTo(sled.Position))); if (t is 5 or 10) Log($"  after {t:0} s: {sled.Position.X - from.X:0.0} ahead, {Flat(sled.LinearVelocity):0.0} blocks/s, wolves {string.Join(" ", wolves.Select(q => FormattableString.Invariant($"{(q.Pos.X - sled.Position.X):0.0}/{(q.Pos.Z - sled.Position.Z):0.0}")))}"); }
@@ -243,6 +245,46 @@ namespace SledHands
             static double Flat(Vec3d q) => Math.Sqrt(q.X * q.X + q.Z * q.Z);
             bool Hitched(EntityAgent q) => Sleds.GetTeam(sled.Id)?.Traces.Any(t => t.EntityId == q.EntityId) == true;
         }
+        const int LakeFrom = 40, LakeTo = 240, LakeWide = 40;
+        /// <summary>A lake across the way, three blocks deep, with ice on it, and a small pond beside the player. The hole in the pond is made with the bare hand.</summary>
+        IEnumerable<double> Hole(int x0, int y, int z0)
+        {
+            foreach (var w in Server(() =>
+            {
+                Yard.Sapi.World.Calendar.SetSeasonOverride(0.05f); var ba = Yard.Sapi.World.BulkBlockAccessor; int ice = Yard.Id("game:lakeice"), water = Yard.Id("game:water-still-7");          // deep winter, or the ice melts while it is looked at
+                void Pond(int xa, int xb, int za, int zb, int deep) { for (int x = xa; x <= xb; x++) for (int z = za; z <= zb; z++) for (int d = 0; d <= deep; d++) { var p = new BlockPos(x, y - d, z, 0); ba.SetBlock(0, p); ba.SetBlock(d == 0 ? ice : water, p, BlockLayersAccess.Fluid); } }
+                Pond(x0 + LakeFrom, x0 + LakeTo, z0 - LakeWide, z0 + LakeWide, 3); Pond(x0 - 12, x0 - 7, z0 - 1, z0 + 4, 1); ba.Commit();
+            })) yield return w; yield return 2;
+            string heard = null; void Hears(object from, string code, string text) { if (code == "sledwerks-ice-thickness") heard = text; } capi.Event.InGameDiscovery += Hears;
+            var hole = new BlockPos(x0 - 8, y, z0 + 1, 0); double cm = 0; foreach (var w in Server(() => cm = Sleds.Ice.At(hole))) yield return w; foreach (var w in Take(9)) yield return w; foreach (var w in Walk(() => new Vec3d(x0 - 6.4, 0, z0 + 1.5))) yield return w;
+            Vec3d spot = new(hole.X + .6, hole.Y + .98, hole.Z + .5); Look(spot); yield return .4; Log($"the hole: looking at {capi.World.Player.CurrentBlockSelection?.Position}, wanted {hole}"); mouse.Invoke(game, new object[] { EnumMouseButton.Left, true }); for (double t = 0; t < 8 && heard == null; t += .1) { Look(spot); yield return .1; } mouse.Invoke(game, new object[] { EnumMouseButton.Left, false }); yield return .5; capi.Event.InGameDiscovery -= Hears;
+            string left = Yard.Sapi.World.BlockAccessor.GetBlock(hole, BlockLayersAccess.Fluid).Code?.Path; Check("a hole in the ice tells how thick it is", heard?.Contains($" {Math.Round(cm):0} cm ") == true && left?.StartsWith("lakeice") != true, $"the game says '{heard}', worked out {cm:0.0} cm, in the hole now {left}, {capi.World.BlockAccessor.GetClimateAt(hole, EnumGetClimateMode.NowValues)?.Temperature:0} degrees"); foreach (var w in Shot("i0-the-hole", true)) yield return w;
+        }
+
+        /// <summary>One drive over thick ice, over ice that is heard, ice that is seen to crack, and ice that breaks. Then the player gets out of the water.</summary>
+        IEnumerable<double> OverTheLake(ISubGridBody sled, EntityAgent[] wolves, int x0, int y, int z0)
+        {
+            var known = (Dictionary<(int, int, int), (double, long)>)typeof(LakeIce).GetField("known", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(Sleds.Ice); var told = new ConcurrentQueue<(string What, double X)>();
+            void Hears(Guid id, string what) { if (id == sled.Id) told.Enqueue((what, sled.Position.X - x0)); } int Said(string what, double a, double b) => told.Count(q => q.What == what && q.X >= a && q.X < b);
+            void Thick(int a, int b, double cm) { for (int x = a; x < b; x += 16) for (int z = z0 - LakeWide - 16; z <= z0 + LakeWide + 16; z += 16) known[(x0 + x >> 4, y, z >> 4)] = (cm, Yard.Sapi.World.ElapsedMilliseconds + 900000); }
+            foreach (var w in Server(() => { Sleds.Ice.Told += Hears; Thick(LakeFrom - 16, LakeTo + 16, 100); })) yield return w;
+            double kg = 0; double Ahead() => sled.Position.X - x0; int a0 = 96, a1 = 144, a2 = 192; for (int k = 0; k < 3; k++) foreach (var w in Tap("walkforward")) yield return w;
+            for (double t = 0; t < 40 && Ahead() < 76; t += .1) { yield return .1; if (Ahead() > 58) foreach (var w in Server(() => kg = Math.Max(kg, Sleds.Ice.Load(sled.LocalToWorld(sled.LocalCenterOfMass))))) yield return w; }
+            double Cm(double share) => Math.Sqrt(kg / (LakeIce.CarriesKg * share)); foreach (var w in Server(() => { int Edge(int x) => ((x0 + x) & ~15) - x0; a0 = Edge(a0); a1 = Edge(a1); a2 = Edge(a2); Thick(a0, a1, Cm(.78)); Thick(a1, a2, Cm(.93)); Thick(a2, LakeTo + 16, Cm(1.2)); })) yield return w;
+            Check("on thick ice she is on her way without a sound", kg > 100 && Ahead() >= 76 && told.Count == 0, $"{Ahead():0} blocks, {kg:0} kg count, {told.Count} cracks"); foreach (var w in Shot("i1-thick-ice", true)) yield return w;
+            IEnumerable<double> Until(double x) { for (double t = 0; t < 25 && Ahead() < x && Said("broke", 0, 999) == 0; t += .1) yield return .1; }
+            foreach (var w in Until(a1 - 6)) yield return w; Check("nearer to the limit it is heard, and it holds", Said("heard", a0 - 3, a1) > 0 && Said("seen", 0, a1 - 6) == 0 && Said("broke", 0, a1) == 0, $"at {Ahead():0} blocks, {Cm(.78):0.0} cm: heard {Said("heard", a0 - 3, a1)}, seen {Said("seen", 0, a1 - 6)}");
+            for (double t = 0; t < 12 && Said("seen", a1 - 6, 999) < 2; t += .05) yield return .05; Look(sled.Position.AddCopy(3, -.5, 0)); foreach (var w in Shot("i2-white-cracks", true)) yield return w;
+            foreach (var w in Until(a2 - 6)) yield return w; Check("just below the limit white cracks run out, and it holds", Said("seen", a1 - 6, a2) > 0 && Said("broke", 0, a2 - 6) == 0, $"at {Ahead():0} blocks, {Cm(.93):0.0} cm: seen {Said("seen", a1 - 6, a2)}");
+            for (double t = 0; t < 25 && Said("broke", 0, 999) == 0; t += .1) yield return .1; double at = Ahead(); yield return 1; Look(sled.Position.AddCopy(2, -.5, 0)); foreach (var w in Shot("i3-it-breaks", true)) yield return w; yield return 3;
+            Check("over the limit it breaks, after it has been seen to crack", Said("broke", a2 - 6, 999) == 1 && Said("seen", a2 - 6, 999) > 0, $"at {at:0} blocks, {Cm(1.2):0.0} cm: seen {Said("seen", a2 - 6, 999)}, broke {Said("broke", 0, 999)}");
+            Check("the sled floats, and nobody is dead", y + 1 - sled.Position.Y < 2 && Me.Alive && wolves.All(q => q.Alive), $"the middle of the sled {y + 1 - sled.Position.Y:0.0} under the top of the ice, player health {Health():0.0}, wolves {string.Join(" ", wolves.Select(q => FormattableString.Invariant($"{(q.GetBehavior<EntityBehaviorHealth>()?.Health ?? 0):0.0}")))}");
+            foreach (var w in Tap("sneak")) yield return w; for (int k = 0; k < 4 && !string.IsNullOrEmpty(Sleds.GetTeam(sled.Id)?.DriverUid); k++) { foreach (var w in Click()) yield return w; yield return .6; }
+            string driver = Sleds.GetTeam(sled.Id)?.DriverUid; var bank = new Vec3d(sled.Position.X - 9, 0, sled.Position.Z); foreach (var w in Walk(() => bank, true, .8)) yield return w; yield return 1;
+            Check("the player lets go and gets out onto the ice", string.IsNullOrEmpty(driver) && Me.Alive && Me.Pos.Y > y + .8 && Me.Pos.DistanceTo(bank.AddCopy(0, Me.Pos.Y, 0)) < 2, $"driver '{(string.IsNullOrEmpty(driver) ? "nobody" : "still the player")}', {Me.Pos.Y - y - 1:0.00} above the ice, {Me.Pos.DistanceTo(bank.AddCopy(0, Me.Pos.Y, 0)):0.0} from the place, health {Health():0.0}"); Look(sled.Position); foreach (var w in Shot("i4-out-of-the-water", true)) yield return w;
+            foreach (var w in Server(() => { Sleds.Ice.Told -= Hears; Yard.Sapi.World.Calendar.SetSeasonOverride(null); })) yield return w;
+        }
+
         /// <summary>Goes up to an animal and clicks it, wherever it has walked to.</summary>
         IEnumerable<double> Use(EntityAgent q)
         {

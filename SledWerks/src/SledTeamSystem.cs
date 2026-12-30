@@ -305,6 +305,7 @@ namespace SledWerks
             net?.SetMessageHandler<SledUseAboardPacket>(HandleUseAboard);
 
             slowTickId = api.Event.RegisterGameTickListener(TickSlow, 200);
+            api.Event.DidBreakBlock += OnBroke;
             api.Event.PlayerDisconnect += OnPlayerDisconnect;
         }
 
@@ -322,12 +323,22 @@ namespace SledWerks
             if (sapi != null)
             {
                 sapi.Event.PlayerDisconnect -= OnPlayerDisconnect;
+                sapi.Event.DidBreakBlock -= OnBroke;
                 if (slowTickId != 0) sapi.Event.UnregisterGameTickListener(slowTickId);
             }
             slowTickId = 0;
             teams.Clear();
             pendingGanglines.Clear();
             base.Dispose();
+        }
+
+        /// <summary>The ice of lakes under the sleds.</summary>
+        public LakeIce Ice => atlas == null || sapi == null ? null : ice ??= new LakeIce(sapi, atlas, GetTeam, id => teams.TryGetValue(id, out var t) && t.DriverUid != null ? sapi.World.PlayerByUid(t.DriverUid) : null, net);
+        LakeIce ice;
+        void OnBroke(IServerPlayer by, int oldBlockId, BlockSelection sel)
+        {
+            if (by == null || sel == null || SledModSystem.Rests(sapi)) return;
+            double cm = Ice?.Chopped(sel.Position, oldBlockId) ?? 0; if (cm > 0) Tell(by, "ice-thickness", Math.Round(cm));
         }
 
         void OnPlayerDisconnect(IServerPlayer p)
@@ -342,7 +353,7 @@ namespace SledWerks
             if (p == null) return;
             string line = Lang.GetL(p.LanguageCode ?? "en", "sledwerks:" + key, args);
             // the red line is for what did not work
-            if (key is "rear-fed" or "rear-done" or "harness-fitted" or "harness-removed" or "harness-fed" or "gangline-clipped" or "gangline-hitched" or "gangline-released" or "snowhook-staked" or "snowhook-pulled" or "sled-launched")
+            if (key is "rear-fed" or "rear-done" or "harness-fitted" or "harness-removed" or "harness-fed" or "gangline-clipped" or "gangline-hitched" or "gangline-released" or "snowhook-staked" or "snowhook-pulled" or "sled-launched" or "ice-thickness")
                 sapi.SendIngameDiscovery(p, "sledwerks-" + key, line);
             else p.SendIngameError("sledwerks-" + key, line);
         }
@@ -1501,6 +1512,7 @@ namespace SledWerks
             Leading.Update(sapi, atlas.Ropes);
             bags ??= new BagHold(sapi, atlas, TellDriver, id => teams.TryGetValue(id, out var t) && t.DriverUid != null ? sapi.World.PlayerByUid(t.DriverUid) : null);
             bags.Check(atlas.GetAllBodies().Where(b => b.Tags.ContainsKey(SledTag)), atlas.Ropes);
+            Ice?.Check(atlas.GetAllBodies().Where(b => b.Tags.ContainsKey(SledTag)));
             if (teams.Count == 0) return;
 
             foreach (var t in teams.Values.ToList())

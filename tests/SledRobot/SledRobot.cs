@@ -296,6 +296,7 @@ namespace SledRobot
             "mvp" => TestMvp(),
             "small" => TestSmall(),
             "bags" => TestBags(),
+            "ice" => TestIce(),
             "team" => TestFullTeam(),
             "habits" => TestTeamHabits(),
             "stops" => TestTeamStops(),
@@ -397,6 +398,81 @@ namespace SledRobot
         }
 
         /// <summary>The small sled: it stays where it was left, and rope from RopeWerks hitches a team to it.</summary>
+        IEnumerable<double> TestIce()
+        {
+            ClearWorld();
+            // the formula against numbers worked out by hand: ten days of 10 degrees of frost are a hundred degree days, 2.7 times the root of that is 27 cm
+            double cold = LakeIce.Thickness(Enumerable.Repeat(-10.0, 10), 1, false), four = LakeIce.Thickness(Enumerable.Repeat(-10.0, 40), 1, false), snowed = LakeIce.Thickness(Enumerable.Repeat(-10.0, 10), 1, true), thawed = LakeIce.Thickness(Enumerable.Repeat(-10.0, 10).Concat(Enumerable.Repeat(5.0, 6)), 1, false), scaled = LakeIce.Thickness(Enumerable.Repeat(-10.0, 5), 2, false);
+            Check("ice grows with the root of the frost, more slowly under snow, and thaw takes it away", Math.Abs(cold - 27) < .01 && Math.Abs(four - 54) < .01 && snowed > 10 && snowed < cold * .7 && Math.Abs(thawed - 12) < .01 && Math.Abs(scaled - cold) < .01, $"10 days of -10: {cold:0.0} cm, 40 days {four:0.0}, under snow {snowed:0.0}, after 6 days of +5 {thawed:0.0}, 5 days that count double {scaled:0.0}; 10 cm carry {LakeIce.Carries(10):0} kg, 20 cm {LakeIce.Carries(20):0}");
+
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; var ba = sapi.World.BlockAccessor; int x0 = sp.X & ~15, z0 = (sp.Z & ~15) + 16, x1 = x0 + 111;
+            foreach (var w in EnsureChunks(x0 - 8, x1 + 8, 10, z0 - 4, z0 + 100)) yield return w;
+            int ty = Math.Max(4, ba.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0)));
+            // six lanes, each on pieces of ice of its own
+            BuildPad(x0 - 6, x1 + 6, ty, z0, z0 + 95, "game:lakeice"); yield return .3;
+            var p0 = new BlockPos(x0 + 8, ty, z0 + 8, 0); var cal = sapi.World.Calendar;
+            // the ice of this world, in February, against the temperatures the game gives for each day of the year before
+            ToFebruary(); yield return .5; int year = cal.DaysPerYear;
+            double ByHand(BlockPos p) { double cm = 0, k = 365.0 / year; for (int d = year; d >= 1; d--) { double mean = 0; for (int q = 0; q < 4; q++) { double day = cal.TotalDays - d + (q + .5) / 4; if (day < 0) day += year; mean += ba.GetClimateAt(p, EnumGetClimateMode.ForSuppliedDate_TemperatureOnly, day).Temperature / 4; } cm = mean < 0 ? Math.Min(200, Math.Sqrt(cm * cm + 7.29 * -mean * k)) : Math.Max(0, cm - .5 * mean * k); } return cm; }
+            BlockPos Mid(BlockPos p) => new((p.X & ~63) + 32, p.Y, (p.Z & ~63) + 32, 0);          // the frost is worked out for sixty-four blocks at once, in their middle
+            double here = sleds.Ice.At(p0), sum = ByHand(Mid(p0));
+            Check("the thickness follows from the days that have gone by in this world", here > 5 && here < 200 && Math.Abs(here - sum) < .5, $"{here:0.0} cm, from the temperatures of the last {year} days {sum:0.0}; today {ba.GetClimateAt(p0, EnumGetClimateMode.NowValues).Temperature:0.0} degrees");
+            var hole = p0.AddCopy(40, 0, 0); double read = sleds.Ice.Chopped(hole, ba.GetBlock(hole, BlockLayersAccess.Fluid).Id), there = ByHand(Mid(hole.AddCopy(1, 0, 0))), wood = sleds.Ice.Chopped(hole, Id("game:rock-granite")), glacier = sleds.Ice.Chopped(hole, Id("game:glacierice"));
+            Check("whoever chops a hole reads the thickness, and only from the ice of a lake", read > 5 && Math.Abs(read - there) < .5 && wood == 0 && glacier == 0, $"{read:0.0} cm, from the temperatures there {there:0.0}, a stone says {wood:0.0} and a glacier {glacier:0.0}");
+
+            // snow that fell today must not rewrite the winter: one layer has lain for three days, a whole block for twenty-four, and the frost before that went into bare ice
+            var known = (Dictionary<(int, int, int), (double, long)>)typeof(LakeIce).GetField("known", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(sleds.Ice);
+            void Cover(int lane, string code) { int id = code == null ? 0 : Id(code); for (int x = x0; x <= x1; x++) for (int z = z0 + lane * 16; z < z0 + lane * 16 + 16; z++) ba.SetBlock(id, new BlockPos(x, ty + 1, z, 0)); }
+            double Under(string code) { Cover(0, code); known.Clear(); return sleds.Ice.At(p0); } double thin1 = Under("game:snowlayer-1"), thick8 = Under("game:snowblock"); known.Clear(); double other = sleds.Ice.At(p0.AddCopy(5, 0, 6)), again8 = sleds.Ice.At(p0); double bare = Under(null);
+            Check("snow slows the frost from the day it fell on, and never before", Math.Abs(bare - here) < .5 && thin1 < bare && thin1 > bare * .93 && thick8 < thin1 && thick8 > bare * .6 && Math.Abs(other - thick8) < .01 && Math.Abs(again8 - thick8) < .01, $"bare {bare:0.0} cm, under one layer {thin1:0.0}, under a block of snow {thick8:0.0}, asked elsewhere first {other:0.0}");
+
+            void Thick(int lane, double cm) { for (int x = x0 - 16; x <= x1 + 16; x += 16) known[(x >> 4, ty, (z0 + lane * 16) >> 4)] = (cm, sapi.World.ElapsedMilliseconds + 600000); }
+            // each lane: a team that drives over ice that is used up to 60, 80, 95 and 110 of a hundred
+            var parts = new[] { .6, .8, .95, 1.1 }; for (int n = 0; n < 6; n++) Thick(n, 100);
+            int deepWater = Id("game:water-still-7"); for (int x = x0; x <= x1; x++) for (int z = z0 + 48; z < z0 + 64; z++) for (int y = ty - 3; y < ty; y++) if (y > 0) { ba.SetBlock(0, new BlockPos(x, y, z, 0)); ba.SetBlock(deepWater, new BlockPos(x, y, z, 0), BlockLayersAccess.Fluid); }
+            var told = new Dictionary<Guid, List<string>>(); void Hear(Guid id, string what) { if (!told.TryGetValue(id, out var l)) told[id] = l = new(); l.Add(what); } sleds.Ice.Told += Hear;
+            var all = parts.Select((q, n) => Team($"ice-{q * 100:0}", x0 + 6, ty, z0 + n * 16 + 6.5, 5)).ToArray(); yield return .5; int layer = Id("game:snowlayer-1"); for (int x = x0 + 10; x <= x1; x++) for (int z = z0 + 48; z < z0 + 64; z++) ba.SetBlock(layer, new BlockPos(x, ty + 1, z, 0));          // snow before her, not in her
+            foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 1, headingRad: 0, braked: false); yield return 1.5;
+            var kg = all.Select(t => sleds.Ice.Load(t.Sled.LocalToWorld(t.Sled.LocalCenterOfMass))).ToArray(); var cms = parts.Select((q, n) => Math.Sqrt(kg[n] / (LakeIce.CarriesKg * q))).ToArray(); for (int n = 0; n < 4; n++) Thick(n, cms[n]);
+            var y0 = all.Select(t => t.Sled.Position.Y).ToArray(); var from = all.Select(t => t.Sled.Position.X).ToArray(); double high = 0; for (int i = 0; i < 200; i++) { yield return .05; if (i % 4 == 0) high = Math.Max(high, sleds.Ice.Share(all[0].Sled)); }
+            int Count(int n, string what) => told.TryGetValue(all[n].Sled.Id, out var l) ? l.Count(q => q == what) : 0; string Says(int n) => $"{parts[n] * 100:0} % of {LakeIce.Carries(cms[n]):0} kg on {cms[n]:0.0} cm: {all[n].Sled.Position.X - from[n]:0.0} blocks, heard {Count(n, "heard")}, seen {Count(n, "seen")}, broke {Count(n, "broke")}";
+            Check("at 60 % of the limit she crosses without a sound", Count(0, "heard") + Count(0, "seen") + Count(0, "broke") == 0 && all[0].Sled.Position.X - from[0] > 8, Says(0) + $", {high * 100:0} % at most");
+            Check("at 80 % the ice cracks and holds", Count(1, "heard") >= 2 && Count(1, "broke") == 0 && all[1].Sled.Position.X - from[1] > 8, Says(1));
+            Check("at 95 % the cracks can be seen, and it holds", Count(2, "seen") >= 3 && Count(2, "broke") == 0 && all[2].Sled.Position.X - from[2] > 8, Says(2));
+            var warned = told.TryGetValue(all[3].Sled.Id, out var last) ? last.IndexOf("broke") : -1; int open = 0, hangs = 0; for (int x = x0; x <= x1; x++) for (int z = z0 + 48; z < z0 + 64; z++) if (ba.GetBlock(new BlockPos(x, ty, z, 0), BlockLayersAccess.Fluid).Code?.Path.StartsWith("water") == true) { open++; if (ba.GetBlock(new BlockPos(x, ty + 1, z, 0)).Id != 0) hangs++; }
+            Check("at 110 % it cracks first and then breaks, and she lies in the water", warned > 0 && open >= 12 && hangs == 0 && all[3].Sled.Position.Y < y0[3] - .1 && all[3].Sled.SubmergedBlocks > 0, Says(3) + $", {open} blocks of open water, snow left hanging over {hangs}, {y0[3] - all[3].Sled.Position.Y:0.00} deeper");
+            // what becomes of her, and of the team that is still on firm ice
+            Trace(all[3].Sled, all[3].Wolves, "in the water"); sleds.CommandTeam(all[3].Sled.Id, pace: 2, braked: false); double deepest = all[3].Sled.Position.Y; for (int i = 0; i < 160; i++) { yield return .05; deepest = Math.Min(deepest, all[3].Sled.Position.Y); if (i % 32 == 31) Trace(all[3].Sled, all[3].Wolves, $"in the water {(i + 1) * .05:0.0} s, {y0[3] - all[3].Sled.Position.Y:0.0} deep"); }
+            Check("in deep water she does not sink out of reach, and the team lives", y0[3] - deepest < 2 && all[3].Wolves.All(q => q.Alive && Hale(q) > 14), $"{y0[3] - deepest:0.0} blocks under the ice at the deepest, {y0[3] - all[3].Sled.Position.Y:0.0} after 8 s of pulling, {all[3].Sled.Position.X - from[3]:0.0} blocks from where she started, health {string.Join("/", all[3].Wolves.Select(q => $"{Hale(q):0.0}"))}, {all[3].Team.Traces.Count} in the team");
+            foreach (var t in all) { Despawn(t.Wolves); atlas.RemoveBody(t.Sled.Id); }
+
+            // side by side, and spread out
+            var one = MakeSled("one", new Vec3d(x0 + 20, ty + 2, z0 + 68), "sledwerks:sledrunner-iron-east"); yield return .6; var mid = one.LocalToWorld(one.LocalCenterOfMass); double single = sleds.Ice.Load(mid); var two = MakeSled("two", new Vec3d(x0 + 20, ty + 2, z0 + 72), "sledwerks:sledrunner-iron-east"); yield return .6; double both = sleds.Ice.Load(mid);
+            Check("two sleds side by side count together, and one counts for less than its weight on a point", single < one.Mass * .9 && single > one.Mass * .5 && both > single * 1.25, $"one of {one.Mass:0} kg counts {single:0}, with the other four blocks beside it {both:0}");
+
+            // what it costs, with ten sleds on the ice
+            var ten = new List<ISubGridBody> { one, two }; for (int n = 0; n < 8; n++) ten.Add(MakeSled("ten" + n, new Vec3d(x0 + 28 + n * 8, ty + 2, z0 + 70), "sledwerks:sledrunner-iron-east")); yield return .8; var sw = new System.Diagnostics.Stopwatch();
+            double Cost() { for (int i = 0; i < 100; i++) sleds.Ice.Check(ten); sw.Restart(); for (int i = 0; i < 400; i++) sleds.Ice.Check(ten); sw.Stop(); return sw.Elapsed.TotalMilliseconds / 400 / 4; }
+            double tick = Cost(), most = ten.Max(b => sleds.Ice.Load(b.LocalToWorld(b.LocalCenterOfMass))); Thick(4, Math.Sqrt(most / (LakeIce.CarriesKg * .6))); double thin = Cost();          // on ice that is used up to 60 of a hundred it has to be worked out each time
+            sw.Restart(); for (int i = 0; i < 40; i++) sleds.Ice.PastYear(new BlockPos(x0 + (i % 8) * 64, ty, z0 + (i / 8) * 64, 0), out _); sw.Stop(); double piece = sw.Elapsed.TotalMilliseconds / 40, driving = 10 * 8.6 / 64 * piece / 30;          // ten sleds, each on a lake of its own, 8.6 blocks a second, thirty ticks a second
+            Check("ten sleds on the ice cost less than 0.02 ms a tick, also when they drive", Math.Max(tick, thin) + driving < .02, $"{tick:0.0000} ms a tick on thick ice, {thin:0.0000} near the limit; {piece:0.00} ms for each new sixty-four blocks of lake, which makes {driving:0.0000} a tick when all of them drive");
+            foreach (var b in ten) atlas.RemoveBody(b.Id); yield return .2;
+
+            // side by side, asleep, on somebody's land, and on the bank
+            for (int n = 4; n < 6; n++) { Thick(n, 100); } int Said(ISubGridBody b, string what) => told.TryGetValue(b.Id, out var l) ? l.Count(q => q == what) : 0; IEnumerable<double> Wait(double most, Func<bool> until) { for (double w = 0; w < most && !until(); w += .1) yield return .1; }
+            var claim = new LandClaim { Description = "ice", OwnedByPlayerUid = "somebody-else", LastKnownOwnerName = "somebody else", ProtectionLevel = 10, Areas = new() { new Cuboidi(x0 + 40, ty - 2, z0 + 80, x0 + 62, ty + 6, z0 + 95) } }; sapi.World.Claims.Add(claim); BuildPad(x0 + 84, x0 + 94, ty, z0 + 80, z0 + 95, "game:snowblock");
+            var left = MakeSled("left", new Vec3d(x0 + 20, ty + 2, z0 + 68), "sledwerks:sledrunner-iron-east"); var lone = MakeSled("asleep", new Vec3d(x0 + 12, ty + 2, z0 + 86), "sledwerks:sledrunner-iron-east"); var theirs = MakeSled("theirs", new Vec3d(x0 + 50, ty + 2, z0 + 86), "sledwerks:sledrunner-iron-east"); var shore = MakeSled("shore", new Vec3d(x0 + 80, ty + 2, z0 + 86), "sledwerks:sledrunner-iron-east"); yield return 1;
+            double aloneKg = sleds.Ice.Load(shore.LocalToWorld(shore.LocalCenterOfMass)); var bank = MakeSled("bank", new Vec3d(x0 + 86, ty + 2, z0 + 86), "sledwerks:sledrunner-iron-east"); yield return .6; double withBank = sleds.Ice.Load(shore.LocalToWorld(shore.LocalCenterOfMass));
+            Check("what stands on the bank weighs nothing on the ice", Math.Abs(aloneKg - withBank) < 1, $"{aloneKg:0} kg alone, {withBank:0} with another sled on the bank beside it"); atlas.RemoveBody(shore.Id); atlas.RemoveBody(bank.Id);
+            foreach (var w in Wait(20, () => lone.IsSleeping && theirs.IsSleeping)) yield return w; bool slept = lone.IsSleeping; Thick(5, Math.Sqrt(sleds.Ice.Load(lone.LocalToWorld(lone.LocalCenterOfMass)) / (LakeIce.CarriesKg * 1.1))); Thick(4, Math.Sqrt(sleds.Ice.Load(left.LocalToWorld(left.LocalCenterOfMass)) / (LakeIce.CarriesKg * .75)));
+            foreach (var w in Wait(15, () => Said(lone, "broke") > 0)) yield return w; yield return 4;
+            Check("the thaw does not wait for a sled that sleeps: it cracks under it, and then it breaks", slept && told.TryGetValue(lone.Id, out var tl) && tl.IndexOf("broke") > 0, $"asleep {slept}, seen {Said(lone, "seen")}, broke {Said(lone, "broke")}");
+            int gone = 0; for (int x = x0 + 40; x <= x0 + 62; x++) for (int z = z0 + 80; z <= z0 + 95; z++) if (ba.GetBlock(new BlockPos(x, ty, z, 0), BlockLayersAccess.Fluid).Code?.Path.StartsWith("lakeice") != true) gone++;
+            Check("on somebody else's land it cracks and stays", Said(theirs, "seen") > 1 && Said(theirs, "broke") == 0 && gone == 0, $"seen {Said(theirs, "seen")}, broke {Said(theirs, "broke")}, {gone} blocks gone"); sapi.World.Claims.Remove(claim);
+            int before2 = Said(left, "broke"), heard2 = Said(left, "heard"); var right = MakeSled("right", new Vec3d(x0 + 20, ty + 2, z0 + 72), "sledwerks:sledrunner-iron-east"); foreach (var w in Wait(15, () => Said(left, "broke") + Said(right, "broke") > 0)) yield return w;
+            Check("ice that carries one sled breaks when a second one pulls up beside it", before2 == 0 && heard2 > 0 && Said(left, "broke") + Said(right, "broke") > 0, $"alone heard {heard2}, broke {before2}; with the other one broke {Said(left, "broke") + Said(right, "broke")}");
+            sleds.Ice.Told -= Hear; ClearWorld(); yield return .2;
+        }
         IEnumerable<double> TestSmall()
         {
             ClearWorld();
@@ -1284,6 +1360,8 @@ namespace SledRobot
         // ============================================================
         // P03 Restart Persistence (restart_a / restart_b)
         // ============================================================
+        /// <summary>Moves the calendar on to the middle of February. The season override of the game would not do: it leaves the days that have gone by as they are.</summary>
+        void ToFebruary() { var cal = sapi.World.Calendar; cal.Add((float)(GameMath.Mod(0.12 * cal.DaysPerYear - cal.TotalDays, cal.DaysPerYear) * cal.HoursPerDay)); }
         IEnumerable<double> TestRestartBefore()
         {
             ClearWorld();
@@ -1336,6 +1414,8 @@ namespace SledRobot
                 loaded.SetTag("sld.bags", FormattableString.Invariant($"{loaded.Mass:R}")); Check("a loaded sled with a rope over its bag is there to be saved", sleds.BagsOf(loaded.Id).Count() == 2 && sleds.BagsOf(loaded.Id).Sum(b => b.Straps) == 1, $"{sleds.BagsOf(loaded.Id).Count()} bags, {sleds.BagsOf(loaded.Id).Sum(b => b.Straps)} strap, {loaded.Mass:0} kg");
             }
             else Check("a loaded sled with a rope over its bag is there to be saved", false, "no sled");
+            var pool = new BlockPos((tx & ~15) + 32, ty + 8, tz & ~15, 0); for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) { sapi.World.BlockAccessor.SetBlock(sapi.World.GetBlock(new AssetLocation("game:lakeice")).Id, pool.AddCopy(x, 0, z), BlockLayersAccess.Fluid); if (x < 8) sapi.World.BlockAccessor.SetBlock(sapi.World.GetBlock(new AssetLocation("game:snowlayer-4")).Id, pool.AddCopy(x, 1, z)); }
+            sled.SetTag("sld.ice", FormattableString.Invariant($"{sleds.Ice.At(pool.AddCopy(2, 0, 2)):R};{pool.X};{pool.Y};{pool.Z}"));
             sled.SetTag("sld.savepose", FormattableString.Invariant($"{sled.Position.X:R};{sled.Position.Y:R};{sled.Position.Z:R}"));
 
             Check("sled restart setup saved 4-wolf sled, brake tag, snow hook & 0-wolf hooked sled",
@@ -1353,6 +1433,8 @@ namespace SledRobot
 
             var sled = atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey("sld.savepose"));
             var solo = atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey("sld.solo"));
+            var ice = sled != null && sled.Tags.TryGetValue("sld.ice", out var cmTag) ? cmTag.Split(';').Select(q => double.Parse(q, CultureInfo.InvariantCulture)).ToArray() : new double[4]; double iceWas = ice[0], iceIs = sleds.Ice.At(new BlockPos((int)ice[1] + 13, (int)ice[2], (int)ice[3] + 13, 0));          // asked at the other corner first, where no snow lies
+            Check("the ice is as thick after a restart as before, with nothing saved", iceWas > 3 && Math.Abs(iceWas - iceIs) < iceWas * .02, $"{iceWas:0.0} cm before, {iceIs:0.0} after");
             double posDelta = 999;
             if (sled != null && sled.Tags.TryGetValue("sld.savepose", out var saved) && saved.Split(';') is { Length: 3 } sp3
                 && double.TryParse(sp3[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double sx)
