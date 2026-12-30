@@ -179,23 +179,29 @@ namespace SledWerks
             if (!Rolls || Vintagestory.API.Common.Shape.TryGet(capi, Shape.Base.Clone().WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")) is not { } shape) yield break;
             MeshData Only(string part) { capi.Tesselator.TesselateShape(this, shape, out var mesh, new Vec3f(0, Shape.rotateY, 0), null, new[] { part + "/*" }); return mesh?.Translate(x, y, z); }
             yield return new GridPart { Mesh = Only("frame") };
-            var axle = new Vec3d(x + .5, y + WheelRadius, z + .5); var ahead = new Vec3d(Side.Normali.X, 0, Side.Normali.Z); var about = new float[] { Side.GetCCW().Normali.X, 0, Side.GetCCW().Normali.Z };
+            var axle = new Vec3d(x + .5, y + WheelRadius, z + .5); var ahead = new Vec3d(Side.Normali.X, 0, Side.Normali.Z);
             Vec3d was = null; double turned = 0;
             yield return new GridPart
             {
                 Mesh = Only("wheels"),
                 Update = (part, body, dt) =>
                 {
-                    // As far as it has come since the last picture, so far it has rolled. A jump is no rolling.
                     var now = body.LocalToWorld(axle);
-                    if (was != null && now.SquareDistanceTo(was) < 4) { var to = body.DirectionToWorld(ahead); turned = (turned + ((now.X - was.X) * to.X + (now.Y - was.Y) * to.Y + (now.Z - was.Z) * to.Z) / WheelRadius) % (Math.PI * 2); }
-                    was = now; Mat4f.Identity(part.Matrix);
-                    Mat4f.Translate(part.Matrix, part.Matrix, (float)axle.X, (float)axle.Y, (float)axle.Z); Mat4f.Rotate(part.Matrix, part.Matrix, (float)turned, about); Mat4f.Translate(part.Matrix, part.Matrix, (float)-axle.X, (float)-axle.Y, (float)-axle.Z);
+                    if (was != null) turned = (turned + Rolled(was, now, body.DirectionToWorld(ahead))) % (Math.PI * 2);
+                    was = now; Turn(part.Matrix, axle, Side, turned);
                 }
             };
         }
         /// <summary>From the axle to the ground, in blocks.</summary>
-        public const double WheelRadius = 4.55 / 16;
+        internal const double WheelRadius = 4.55 / 16;
+        /// <summary>Turns a wheel round its axle, the way it does when it rolls to the given side.</summary>
+        internal static void Turn(float[] m, Vec3d axle, BlockFacing side, double turned)
+        {
+            var left = side.GetCCW().Normali; Mat4f.Identity(m); Mat4f.Translate(m, m, (float)axle.X, (float)axle.Y, (float)axle.Z);
+            Mat4f.Rotate(m, m, (float)turned, new float[] { left.X, 0, left.Z }); Mat4f.Translate(m, m, (float)-axle.X, (float)-axle.Y, (float)-axle.Z);
+        }
+        /// <summary>How far a wheel turns between two pictures, in radians: as far as its axle has come the way it points. Sideways it slides, and a jump is no rolling.</summary>
+        internal static double Rolled(Vec3d was, Vec3d now, Vec3d ahead) => now.SquareDistanceTo(was) > 4 ? 0 : ((now.X - was.X) * ahead.X + (now.Y - was.Y) * ahead.Y + (now.Z - was.Z) * ahead.Z) / WheelRadius;
 
         public override bool TryPlaceBlock(IWorldAccessor world, IPlayer by, ItemStack stack, BlockSelection sel, ref string failure)
         {

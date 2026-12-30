@@ -221,6 +221,8 @@ def run_standalone():
         "/setblock sledwerks:sledbed-bone-bowleft-east =512001 10 =512000",
         "/setblock sledwerks:sledbed-iron-bedright-east =512002 10 =512000",
         "/setblock sledwerks:sledhandlebar-lowleft-east =512003 10 =512000",
+        "/setblock sledwerks:sledbed-wheel-bow-east =512005 10 =512000",
+        "/setblock sledwerks:sledhandlebar-lowroll-east =512006 10 =512000",
         "/setblock sledwerks:sledrunner-iron-east =512004 10 =512000",
         "/time",
     ]
@@ -230,8 +232,8 @@ def run_standalone():
     loaded_ok = all(m in log1.lower() for m in ("atlasphysics", "ropewerks", "sledwerks"))
     no_dev = "sledrobot" not in log1.lower() and "horizonshulls" not in log1.lower()
     mod_errs = [l for l in log1.splitlines() if re.search(r"\[(Fatal|Error|Warning)\]", l) and any(m in l.lower() for m in ("sledwerks", "atlasphysics", "ropewerks")) and "overloaded" not in l.lower()]
-    boot_ok = b1 and d1 and rc1 == 0 and loaded_ok and no_dev and placed >= 5 and not mod_errs
-    print(f"[sledtest] {'PASS' if boot_ok else 'FAIL'} standalone release ZIPs boot cleanly without Horizons & Hulls or dev mods: boot={b1}, rc={rc1}, loaded={loaded_ok}, noDev={no_dev}, placed={placed}/5, modWarningsOrErrors={len(mod_errs)}", flush=True)
+    boot_ok = b1 and d1 and rc1 == 0 and loaded_ok and no_dev and placed >= 7 and not mod_errs
+    print(f"[sledtest] {'PASS' if boot_ok else 'FAIL'} standalone release ZIPs boot cleanly without Horizons & Hulls or dev mods: boot={b1}, rc={rc1}, loaded={loaded_ok}, noDev={no_dev}, placed={placed}/7, modWarningsOrErrors={len(mod_errs)}", flush=True)
     if mod_errs:
         for e in mod_errs[:10]:
             print("  MOD_WARN:", e[:400], flush=True)
@@ -280,13 +282,13 @@ def run_standalone():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("modes", nargs="+", choices=["runner", "small", "shape", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "cases", "ten", "restart", "oldworld", "standalone", "interop", "all"])
+    p.add_argument("modes", nargs="+", choices=["runner", "small", "shape", "bags", "mvp", "team", "habits", "stops", "stumbles", "behind", "turns", "teamrun", "cases", "ten", "cart", "tencarts", "restart", "oldworld", "standalone", "interop", "all"])
     p.add_argument("--apart", action="store_true", help="a server of its own for every part, to rule out that one part disturbs the next")
     p.add_argument("--old", help="for oldworld: a folder with atlasphysics.zip, ropewerks.zip, sledwerks.zip and SledRobot.zip of an older version")
     args = p.parse_args()
     if "oldworld" in args.modes and not args.old:
         p.error("oldworld needs --old FOLDER")
-    modes = ["runner", "small", "shape", "bags", "mvp", "team", "cases", "ten", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
+    modes = ["runner", "small", "shape", "bags", "mvp", "team", "cases", "ten", "cart", "tencarts", "restart", "standalone", "interop"] if "all" in args.modes else args.modes
     parts = []
     for m in modes:
         parts += ["habits", "stops", "stumbles", "behind", "turns", "teamrun"] if m == "team" else [m]

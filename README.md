@@ -21,6 +21,7 @@ For Vintage Story `1.22.8`. Stands on **[Atlas Core](https://github.com/KennyG19
 | Part | What it does |
 |---|---|
 | **Sled Bed** (`wood`, `bone`, `iron`) | Two runners, a low lashed bed and side rails in one block, knee high, room for eight stacks. Up to five stand one behind the other, and the foremost one carries the bow. Set a second row beside the first, and the two join into one wide sled: twice the load, and room for a friend. |
+| **Sled Bed on Wheels** | The same low bed for ground without snow, on an axle and two spoked wheels with iron tyres. Its wheels do not steer, so one or two stand in a row, and two rows make a wide cart. Stern, bags, ropes, harness and team are the ones you have. Two wolves that cannot shift a loaded sled on bare soil trot off with the cart. |
 | **Sled Stern** | Runners with footboards to stand on, a handlebar and an iron claw brake. A wide sled has two, joined under one long bar. Sneak + right-click on the ground to ready the sled, right-click to step on and drive, Shift for the brake, Sneak + right-click when stopped to park it back into blocks. The claw is down whenever nobody holds the bar. |
 | **Rope** | Any coil from RopeWerks. One rope for each wolf, from the front of the sled to the harness. |
 | **Side Bag**, **Back Bag** | Four stacks on the side rail, ten on the bed. What lies in them counts with its real weight, right where it hangs. A heavy bag comes off in a hard turn or stop and stays in the snow with everything in it, unless a rope from RopeWerks is tied over it. |
@@ -71,7 +72,7 @@ A stronger rope holds a harder knock. What a rope bears depends on what it is ma
 |---|---|
 | [Atlas Core 0.3.0-rc.11](https://github.com/KennyG1990/vs-atlas-core/releases/tag/v0.3.0-rc.11) | The physics. **Required.** |
 | [RopeWerks 0.1.0-rc.10](https://github.com/KennyG1990/vs-ropewerks/releases/tag/v0.1.0-rc.10) | The ropes. **Required.** |
-| [SledWerks 0.1.0-rc.4](https://github.com/KennyG1990/vs-sledwerks/releases/tag/v0.1.0-rc.4) | This mod |
+| [SledWerks 0.1.0-rc.5](https://github.com/KennyG1990/vs-sledwerks/releases/tag/v0.1.0-rc.5) | This mod |
 
 On a server they go into the server's `Mods` folder, and every player needs them too. These are **release candidates**: tested hard, but not yet by crowds.
 
@@ -82,7 +83,7 @@ python tools/build.py
 python tools/test.py all
 ```
 
-`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `shape`, `bags`, `mvp`, `team`, `cases`, `ten`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse. `tools/test.py oldworld --old FOLDER` lets an older version save a world and opens it with this one.
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`cart`, `tencarts`, `runner`, `small`, `shape`, `bags`, `mvp`, `team`, `cases`, `ten`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse. `tools/test.py oldworld --old FOLDER` lets an older version save a world and opens it with this one.
 
 ## Direction & Tracking
 

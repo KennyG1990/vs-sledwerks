@@ -33,9 +33,9 @@ namespace SledHands
         public static int Id(string code) => Sapi.World.GetBlock(new AssetLocation(code))?.Id ?? throw new Exception("no block " + code);
 
         /// <summary>Snow as far as the sled is to run, with free air above.</summary>
-        public static void Snow(int x0, int x1, int y, int z0, int z1)
+        public static void Snow(int x0, int x1, int y, int z0, int z1, string ground = "game:snowblock")
         {
-            var ba = Sapi.World.BulkBlockAccessor; int snow = Id("game:snowblock");
+            var ba = Sapi.World.BulkBlockAccessor; int snow = Id(ground);
             for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) { ba.SetBlock(snow, new BlockPos(x, y, z, 0)); for (int k = 1; k < 7; k++) ba.SetBlock(0, new BlockPos(x, y + k, z, 0)); }
             ba.Commit();
         }
@@ -74,7 +74,7 @@ namespace SledHands
             // A window without a screen never holds the mouse. For the player's hands it has to look as if it did.
             harmony = new Harmony("sledhands"); var clicks = AccessTools.TypeByName("Vintagestory.Client.NoObf.SystemMouseInWorldInteractions"); foreach (var name in new[] { "OnFinalizeFrame", "OnGameTick" }) harmony.Patch(AccessTools.Method(clicks, name), prefix: new HarmonyMethod(typeof(Hands), nameof(ClicksReachTheWorld)));
             harmony.Patch(AccessTools.Method("Vintagestory.Client.NoObf.SystemPlayerControl:SendServerPackets"), prefix: new HarmonyMethod(typeof(Hands), nameof(KeysReachThePlayer))); harmony.Patch(AccessTools.PropertyGetter(capi.Input.GetType(), "MouseGrabbed"), postfix: new HarmonyMethod(typeof(Hands), nameof(HoldsTheMouse)));
-            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : (string)a[0] == "size" ? Size() : Sled((string)a[0] is "dogs" or "bags" or "wide", (string)a[0] == "wide", (string)a[0] is "bags" or "strap", (string)a[0] != "strap")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
+            api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a => { capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; run = ((string)a[0] == "breed" ? Breed() : (string)a[0] == "pup" ? Pup() : (string)a[0] == "size" ? Size() : Sled((string)a[0] is "dogs" or "bags" or "wide" or "cart", (string)a[0] == "wide", (string)a[0] is "bags" or "strap", (string)a[0] != "strap", (string)a[0] == "cart")).GetEnumerator(); wait = 0; return TextCommandResult.Success("ok"); });
         }
         public override void Dispose() { harmony?.UnpatchAll("sledhands"); me = null; }
         static void HoldsTheMouse(ref bool __result) { if (me?.run != null) __result = true; }
@@ -176,13 +176,15 @@ namespace SledHands
 
         /// <summary>A sled from nothing but parts in the hand, four wolves with minds of their own, and a run over the snow.</summary>
         string said;
-        IEnumerable<double> Sled(bool raised, bool wide = false, bool bags = false, bool ride = true)
+        IEnumerable<double> Sled(bool raised, bool wide = false, bool bags = false, bool ride = true, bool cart = false)
         {
+            // a cart is built by the same hands from the bed on wheels, and stands on soil
+            string shoe = cart ? "wheel" : "iron", foot = cart ? "roll" : "";
             yield return 2; Tidy(); foreach (var w in Server(() => { var c = Yard.Sapi.World.Calendar; c.Add((float)GameMath.Mod(11 - c.HourOfDay, c.HoursPerDay)); })) yield return w;
             int x0 = (int)Me.Pos.X + 4, z0 = (int)Me.Pos.Z, y = 0; bool there = false; EntityAgent[] wolves = null;
             foreach (var w in Server(() => Yard.Sapi.WorldManager.LoadChunkColumnPriority((x0 - 40) >> 5, (z0 - 100) >> 5, (x0 + 260) >> 5, (z0 + 100) >> 5, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => there = true }))) yield return w; for (int i = 0; i < 400 && !there; i++) yield return .1;
-            foreach (var w in Server(() => { Clear(); y = Yard.Sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(x0, 0, z0, 0)); Yard.Snow(x0 - 30, x0 + 240, y, z0 - 80, z0 + 80); if (wide) Give(("sledwerks:sledbed-iron-bed-north", 4), ("sledwerks:sledhandlebar-low-north", 2), ("game:planks-oak-we", 4), ("sledwerks:sledharness", 2), ("sledwerks:sledharness", 2), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1));
-                else Give(("sledwerks:sledbed-iron-bed-north", 2), ("sledwerks:sledhandlebar-low-north", 1), (null, 0), ("sledwerks:sledharness", 2), ("sledwerks:sledharness", 2), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1)); ((IServerPlayer)Yard.Sapi.World.AllOnlinePlayers[0]).Entity.TeleportToDouble(x0 - 2.5, y + 1.1, z0 + 1.5); })) yield return w; yield return 3;
+            foreach (var w in Server(() => { Clear(); y = Yard.Sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(x0, 0, z0, 0)); Yard.Snow(x0 - 30, x0 + 240, y, z0 - 80, z0 + 80, cart ? "game:soil-medium-normal" : "game:snowblock"); if (wide) Give(("sledwerks:sledbed-iron-bed-north", 4), ("sledwerks:sledhandlebar-low-north", 2), ("game:planks-oak-we", 4), ("sledwerks:sledharness", 2), ("sledwerks:sledharness", 2), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1));
+                else Give(($"sledwerks:sledbed-{shoe}-bed-north", 2), ("sledwerks:sledhandlebar-low-north", 1), (null, 0), ("sledwerks:sledharness", 2), ("sledwerks:sledharness", 2), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1), ("ropewerks:coil-flax", 1)); ((IServerPlayer)Yard.Sapi.World.AllOnlinePlayers[0]).Entity.TeleportToDouble(x0 - 2.5, y + 1.1, z0 + 1.5); })) yield return w; yield return 3;
 
             Log($"snow under the feet: {Yard.Sapi.World.BlockAccessor.GetBlock(new BlockPos(x0, y, z0, 0)).Code}, {capi.World.BlockAccessor.GetClimateAt(new BlockPos(x0, y, z0, 0), EnumGetClimateMode.NowValues)?.Temperature:0} degrees, player {Me.Pos.Y - y - 1:0.00} above it");
             // build it: the beds in a row, the stern behind them, and for a wide one the same again beside it
@@ -200,7 +202,7 @@ namespace SledHands
                 foreach (var w in Take(1)) yield return w; foreach (var w in Before(0, z)) yield return w; foreach (var w in Lay("sledhandlebar-low", At(.5, 0, z))) yield return w;
             }
             foreach (var w in Row(1.5)) yield return w;
-            Need("two beds and a stern stand in a row, the bow in front", Placed("sledbed-iron-bow-east") == 1 && Placed("sledbed-iron-bed-east") == 1 && Placed("sledhandlebar-low-east") == 1, $"bow {Placed("sledbed-iron-bow-east")}, bed {Placed("sledbed-iron-bed-east")}, stern {Placed("sledhandlebar-low-east")}");
+            Need("two beds and a stern stand in a row, the bow in front", Placed($"sledbed-{shoe}-bow-east") == 1 && Placed($"sledbed-{shoe}-bed-east") == 1 && Placed($"sledhandlebar-low{foot}-east") == 1, $"bow {Placed($"sledbed-{shoe}-bow-east")}, bed {Placed($"sledbed-{shoe}-bed-east")}, stern {Placed($"sledhandlebar-low{foot}-east")}");
             if (wide)
             {
                 foreach (var w in Walk(() => At(-1.7, 0, 3))) yield return w; foreach (var w in Row(2.5)) yield return w; int Half(string part) => Placed($"{part}left-east") + Placed($"{part}right-east");

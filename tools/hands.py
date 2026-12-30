@@ -1,5 +1,5 @@
 """Play the sled in the real game window (the dev editor without a screen), with keys and mouse. Needs the vs-live repository beside this one, or VS_LIVE that says where it is.
-Usage: hands.py pup,dogs ZIP... (also wide: a sled two beds wide, sled: a bred team, bags: a small sled with bags under a rope, strap: the same up to the rope and without the ride, breed: from two wild ones, size: only pictures of both sleds beside a player and a wolf), one after the other in the same world (the mod ZIPs to play with; Sled Hands is built and added here). SIZE=1280x720 and SLED_FILM=1 are optional.
+Usage: hands.py pup,dogs ZIP... (also cart: beds on wheels on soil, wide: a sled two beds wide, sled: a bred team, bags: a small sled with bags under a rope, strap: the same up to the rope and without the ride, breed: from two wild ones, size: only pictures of both sleds beside a player and a wolf), one after the other in the same world (the mod ZIPs to play with; Sled Hands is built and added here). SIZE=1280x720 and SLED_FILM=1 are optional.
 Pictures and logs stay in run/hands. Everything else that a run makes goes when it ends."""
 import importlib.util, json, os, re, shutil, subprocess, sys, threading, time, uuid, zipfile
 from pathlib import Path
