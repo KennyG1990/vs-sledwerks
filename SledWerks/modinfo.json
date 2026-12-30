@@ -9,6 +9,6 @@
   "dependencies": {
     "game": "1.22.8",
     "atlasphysics": "0.3.0-rc.11",
-    "ropewerks": "0.1.0-rc.10"
+    "ropewerks": "0.1.0-rc.12"
   }
 }
