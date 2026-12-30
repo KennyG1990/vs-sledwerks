@@ -9,7 +9,7 @@ namespace SledWerks
 {
     /// <summary>
     /// Who may handle the harness on an animal: whoever put it on, their group, the owner of the animal, and anybody in creative mode. Everybody when nobody's name is on it, or when the animal has no owner and whoever put it on has not been here for a month.
-    /// Horizons &amp; Hulls and RopeWerks go by the same rule and the same names, so all three give the same answer.
+    /// Horizons &amp; Hulls goes by the same rule and the same names. RopeWerks does too when it ties a coil, except for the month: then the harness is taken off first and put on anew.
     /// </summary>
     static class Whose
     {
