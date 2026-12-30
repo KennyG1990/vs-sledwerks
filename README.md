@@ -80,7 +80,7 @@ python tools/build.py
 python tools/test.py all
 ```
 
-`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse.
+`tools/build.py` outputs clean standalone release archives (zero `.cs` files, zero editor references) into `run/dist/`. `tools/test.py all` runs the disposable dedicated-server verification suite (`runner`, `small`, `bags`, `mvp`, `team`, `restart`, `standalone`, and `interop`). `team` is six parts that also run by themselves: `habits`, `stops`, `stumbles`, `behind`, `turns` and `teamrun`. `tools/hands.py` plays the way from the first pup to the loaded ride in the game itself, with keys and mouse. `tools/test.py oldworld --old FOLDER` lets an older version save a world and opens it with this one.
 
 ## Direction & Tracking
 

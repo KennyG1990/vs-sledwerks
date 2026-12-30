@@ -305,6 +305,7 @@ namespace SledRobot
             "teamrun" => TestTeamRun(),
             "restart_a" => TestRestartBefore(),
             "restart_b" => TestRestartAfter(),
+            "oldworld" => TestOldWorld(),
             "interop" => TestInterop(),
             "visual" => SetupVisualScene(),
             "visualrun" => RunVisualScene(),
@@ -1341,6 +1342,24 @@ namespace SledRobot
             Check("sled restart setup saved 4-wolf sled, brake tag, snow hook & 0-wolf hooked sled",
                 launched && hitched == 4 && hook != null && soloHook != null,
                 $"launch={launched}, gang={hitched}/4, hook={hook != null}, soloHook={soloHook != null}, brakeTag={sled?.Tags.GetValueOrDefault(SledTeamSystem.SledBrakeTag)}");
+        }
+
+        /// <summary>A world that an older version has saved, with a freight sled, four wolves on old towlines, its claw down, and two snow hooks. This version opens it, and then the team has to pull.</summary>
+        IEnumerable<double> TestOldWorld()
+        {
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int tx = sp.X + 24, tz = sp.Z + 24;
+            foreach (var w in EnsureChunks(tx - 16, tx + 120, 10, tz - 16, tz + 24)) yield return w; for (int w = 0; w < 50 && atlas.GetAllBodies().Count == 0; w++) yield return .1; yield return 1.2;
+            ISubGridBody Of(string tag) => atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey(tag)); ISubGridBody sled = Of("sld.savepose"), solo = Of("sld.solo"); var team = sled == null ? null : sleds.GetTeam(sled.Id);
+            double off = sled?.Tags["sld.savepose"].Split(';') is { Length: 3 } s ? sled.Position.DistanceTo(double.Parse(s[0], CultureInfo.InvariantCulture), double.Parse(s[1], CultureInfo.InvariantCulture), double.Parse(s[2], CultureInfo.InvariantCulture)) : 999;
+            Check("both sleds of the old world are there, where they were left", sled != null && solo != null && off < .4 && sled.BlockCount == 16, $"sled {sled != null}, the one without a team {solo != null}, {off:0.00} blocks off, {sled?.BlockCount} of 16 blocks"); if (sled == null) yield break;
+            string unknown = string.Join(" ", new[] { "gangline", "sledharness", "snowhook" }.Where(c => sapi.World.GetItem(new AssetLocation("sledwerks", c)) == null)); var wolves = team?.Traces.Select(l => sapi.World.GetEntityById(l.EntityId) as EntityAgent).Where(e => e != null).ToList() ?? new();
+            Check("four wolves are still in harness on their old towlines, the claw is down, both hooks hold", wolves.Count == 4 && wolves.All(e => e.Alive && e.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) && team.Braked && team.SnowHooked && sleds.GetTeam(solo?.Id ?? default)?.SnowHooked == true && unknown == "", $"{wolves.Count} of 4 wolves, claw {team?.Braked}, hook {team?.SnowHooked}, the other hook {sleds.GetTeam(solo?.Id ?? default)?.SnowHooked}, items that are gone: '{unknown}'");
+            BuildPad(tx + 25, tx + 110, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(tx + 22, 0, tz, 0)), tz - 6, tz + 14, "game:snowblock"); yield return .2;
+            var from = sled.Position.Clone(); float Health(Entity e) => e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 0; var hale = wolves.Select(Health).ToArray(); bool free = sleds.PullSnowHook(null, sled); sleds.CommandTeam(sled.Id, pace: 2, headingRad: 0, braked: false); double near = 99, fast = 0;
+            for (double t = 0; t < 10; t += .1) { yield return .1; fast = Math.Max(fast, sled.LinearVelocity.Length()); near = Math.Min(near, wolves.Min(e => sled.WorldToLocal(e.Pos.XYZ).X - sled.GetBlockPositions().Max(c => c.X) - 1)); } double gone = sled.Position.DistanceTo(from);
+            sleds.CommandTeam(sled.Id, pace: 0, braked: true); for (double t = 0; t < 8 && sled.LinearVelocity.Length() > .1; t += .1) yield return .1;
+            Check("and they pull her away, and nobody is hurt", free && gone > 20 && sled.LinearVelocity.Length() < .2 && wolves.Select((e, i) => e.Alive && Health(e) >= hale[i] - .1f).All(q => q) && sleds.GetTeam(sled.Id)?.Traces.Count == 4, $"hook out {free}, {gone:0.0} blocks in 10 s, {fast:0.0} blocks/s at most, the nearest wolf {near:0.0} before the bow, health {string.Join("/", wolves.Select(e => $"{Health(e):0.0}"))}, {sleds.GetTeam(sled.Id)?.Traces.Count} in the team");
+            ClearWorld();
         }
 
         IEnumerable<double> TestRestartAfter()
