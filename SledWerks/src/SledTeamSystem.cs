@@ -1002,11 +1002,9 @@ namespace SledWerks
 
         /// <summary>
         /// Writes on the sled who drove it last. Only with a team before it, or when nobody readied it: whoever took the bar of somebody else's empty sled for a moment would else have a say over the wolves that come before it later.
-        /// The same goes for whoever readied it while it was empty: when they may not handle every animal that is driven before it now, the driver takes their place. A friend who has lent out their sled keeps it.
         /// </summary>
-        void Drove(SledTeam team, ISubGridBody body)
+        static void Drove(SledTeam team, ISubGridBody body)
         {
-            if (team.DriverUid is { } now && body.Tags.GetValueOrDefault(ReadiedByTag) is { } first && first != now && team.Traces.Any(l => sapi.World.GetEntityById(l.EntityId) is { Alive: true } animal && !Whose.IsOf(sapi, first, animal))) body.SetTag(ReadiedByTag, now);
             if (team.DriverUid is { } uid && body.Tags.GetValueOrDefault(DrivenByTag) != uid && (team.Traces.Count > 0 || !body.Tags.ContainsKey(ReadiedByTag))) body.SetTag(DrivenByTag, uid);
         }
 
@@ -1923,8 +1921,8 @@ namespace SledWerks
                 double ropeN = Math.Max(r.Tension, ent.WatchedAttributes.GetDouble("atlasTetherN", 0.0));
                 totalPullN += ropeN;
 
-                // The others stand and wait, but not the one they wait for: a step to the side is often all it takes, and standing there it would never get away. On a rope too short even for that it stands at the end of it, and the driver has been told.
-                bool round = waiting && link.GangRow >= 0 && Math.Max(dxH * dirX + dzH * dirZ, dxH * headX + dzH * headZ) + since < Math.Min(1.0, Math.Min(RowLength(link.GangRow), r.Full) * 0.4);
+                // The others stand and wait, but not the one they wait for: a step to the side is often all it takes, and standing there it would never get away. A rope that does not even reach round the corner of the stern would only make it tug at the sled: then it stands as well, and the driver has been told.
+                bool round = waiting && link.GangRow >= 0 && r.Full > Math.Sqrt(team.Long * team.Long + team.HalfWidth * team.HalfWidth) + 0.25 && Math.Max(dxH * dirX + dzH * dirZ, dxH * headX + dzH * headZ) + since < Math.Min(1.0, Math.Min(RowLength(link.GangRow), r.Full) * 0.4);
                 if ((effPace == 0 && !slides && !round) || !grounded)
                 {
                     if (effPace == 0 && !slides)
