@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using AtlasCore.Api;
 using ProtoBuf;
 using SledWerks;
@@ -276,10 +277,20 @@ namespace SledRobot
                 sapi.Logger.Notification("[sledtest] HURT {0} by {1:0.0} of {2:0.0}: {3} {4} block={5} from={6}, runs {7:0.0}/{8:0.0}, stands={9} wall={10}, sled {11} away, going {12}", e.EntityId, harm, health.Health, by?.Source, by?.Type, by?.SourceBlock?.Code, by?.SourceEntity?.Code, e.Pos.Motion.X * 60, e.Pos.Motion.Z * 60, e.OnGround, e.CollidedHorizontally, sled == null ? "none" : (e.Pos.XYZ - sled.Position).ToString(), sled?.LinearVelocity);
                 return harm;
             };
-            if (walkId == 0) walkId = sapi.Event.RegisterGameTickListener(Walk, 20);
-            crew.Add(e);
+            Drive(e);
             return e;
         }
+
+        /// <summary>Without a player near, the game neither wakes an animal nor moves it. The robot does both, for its own animals and for those of a world that was loaded.</summary>
+        void Drive(EntityAgent e)
+        {
+            e.AlwaysActive = true; e.State = EnumEntityState.Active; if (walkId == 0) walkId = sapi.Event.RegisterGameTickListener(Walk, 20);
+            if (!crew.Contains(e)) crew.Add(e);
+        }
+
+        /// <summary>Counts the ticks that the game gives an animal.</summary>
+        sealed class Pulse : EntityBehavior { public int Beats; public Pulse(Entity e) : base(e) { } public override string PropertyName() => "sledtest-pulse"; public override void OnGameTick(float dt) => Beats++; }
+        static Pulse Feel(Entity e) { var p = new Pulse(e); e.AddBehavior(p); return p; }
 
         void Despawn(IEnumerable<Entity> list)
         {
@@ -860,17 +871,17 @@ namespace SledRobot
                 bool ate = fed.Wolves.All(wolf => sleds.FeedAnimal(owner.Player, wolf, owner.Slot) && wolf.WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 0) > 0.99) && owner.Slot.Empty;
                 int gx = (int)Math.Floor(gap.Wolves.Max(q => q.Pos.X)) + 2, gz = (int)Math.Floor(gap.Wolves.Average(q => q.Pos.Z)); void Posts(int id) { for (int y = ty + 1; y <= ty + 2; y++) foreach (int z in new[] { gz - 1, gz + 1 }) ba.SetBlock(id, new BlockPos(gx, y, z, 0)); }
                 Posts(rock); yield return 0.3;
-                double stam = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1), sat = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 1); var all = new[] { turn2, turn10, hungry, fed, gap, fast }; var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); double Way(int n) => all[n].Sled.Position.DistanceTo(from[n]);
+                SledTeamSystem.TraceLink Fast() => fast.Team.Traces.First(l => l.EntityId == fast.Wolves[0].EntityId); int news = 0; fast.Wolves[0].WatchedAttributes.RegisterModifiedListener(SledTeamSystem.AttrStamina, () => news++); double stam = Fast().Stamina, sat = Fast().Satiety; var all = new[] { turn2, turn10, hungry, fed, gap, fast }; var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); double Way(int n) => all[n].Sled.Position.DistanceTo(from[n]);
                 foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: t.Sled == fast.Sled ? 3 : 2, headingRad: 0.0, steerDir: t.Sled == turn2.Sled || t.Sled == turn10.Sled ? -1 : 0, braked: false);
                 yield return 0.8; double g2 = Math.Abs(turn2.Team.HeadingRad), g10 = Math.Abs(turn10.Team.HeadingRad), stood = Way(4), w2 = Way(0), w10 = Way(1); bool refused = gap.Team.BlockedGap;
                 foreach (var t in new[] { turn2, turn10 }) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
                 Posts(0); yield return 5.2;
-                double slow = Way(2), quick = Way(3), on = Way(4), tired = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1), emptier = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrSatiety, 1); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
-                yield return 2.5; double rested = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1);
+                double slow = Way(2), quick = Way(3), on = Way(4), tired = Fast().Stamina, emptier = Fast().Satiety; int often = news; double shown = fast.Wolves[0].WatchedAttributes.GetDouble(SledTeamSystem.AttrStamina, 1); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true);
+                yield return 2.5; double rested = Fast().Stamina;
                 Check("generation 10 in front turns the team sharper than generation 2", g10 > g2 * 1.15 && g2 > 0.05, $"{g2:0.00} rad on {w2:0.0} blocks against {g10:0.00} on {w10:0.0}");
                 Check("a hungry pair is slower than one that was fed from the hand", ate && slow > 1 && quick > slow * 1.15, $"fed {ate}, {slow:0.0} blocks against {quick:0.0} in 6 s");
                 Check("a gap of one block stops the team, and when it is gone they go on", refused && stood < 0.5 && on > 3, $"refused {refused}, {stood:0.0} blocks before it, {on:0.0} after it was opened");
-                Check("running tires them and makes them hungry, standing rests them", tired < stam - 0.01 && emptier < sat && rested > tired, $"breath {stam:0.00} to {tired:0.00} and back to {rested:0.00}, food {sat:0.000} to {emptier:0.000}");
+                Check("running tires them and makes them hungry, standing rests them", tired < stam - 0.01 && emptier < sat && rested > tired && Math.Abs(shown - tired) < .021 && often < 30, $"breath {stam:0.00} to {tired:0.00} and back to {rested:0.00}, players see {shown:0.00} and were told {often} times in 6 s, food {sat:0.0000} to {emptier:0.0000}");
                 Check("nobody is hurt by all that", all.SelectMany(t => t.Wolves).All(q => Hale(q) > 14.9), string.Join(" ", all.Select(t => string.Join("/", t.Wolves.Select(q => $"{Hale(q):0.0}")))));
 
                 // one bar, one driver; what is sent arrives as it was sent
@@ -935,9 +946,9 @@ namespace SledRobot
 
             // it is hit while it stands in harness, and has to get its bite in. A bite takes half a second to a whole one.
             {
-                var t = Team("bites", x0 + 10, ty, Lane(0), 2); sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 2; var wolf = t.Wolves[1]; var from = wolf.Pos.XYZ; var foe = SpawnAnimal("game:strawdummy", wolf.Pos.X, ty + 1.05, wolf.Pos.Z + 1.3); yield return .3; float whole = Hale(foe); double first = -1;
-                for (double s = 0; s < 12; s += .1) { if (s % 2 < .05) wolf.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Entity, SourceEntity = foe, Type = EnumDamageType.BluntAttack, KnockbackStrength = 0 }, .1f); yield return .1; if (first < 0 && Hale(foe) < whole) first = s; }
-                float bitten = whole - Hale(foe); double off = wolf.Pos.DistanceTo(from); Check("a team that stands in harness bites back, and stays in its place", bitten >= 8 && off < 2.5 && t.Team.Traces.Count == 2, $"{bitten:0.0} harm done, first after {first:0.0} s, the wolf {off:0.0} blocks from where it stood, {t.Team.Traces.Count} in the team");
+                var t = Team("bites", x0 + 10, ty, Lane(0), 2); sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 2; var wolf = t.Wolves[1]; var from = wolf.Pos.XYZ; var foe = SpawnAnimal("game:strawdummy", wolf.Pos.X, ty + 1.05, wolf.Pos.Z + 1.3); yield return .3; float whole = Hale(foe); double first = -1; int hits = 0; var beat = Feel(wolf); var ai = wolf.GetBehavior<EntityBehaviorTaskAI>(); float turns = ai.PathTraverser.curTurnRadPerSec; string did = "";
+                for (double s = 0; s < 12; s += .1) { if (s >= hits * 2 && hits++ < 9) wolf.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Entity, SourceEntity = foe, Type = EnumDamageType.BluntAttack, KnockbackStrength = 0 }, .1f); yield return .1; if (first < 0 && Hale(foe) < whole) first = s; foreach (var a in ai.TaskManager.ActiveTasksBySlot) if (a != null && !did.Contains(a.GetType().Name[6..])) did += " " + a.GetType().Name[6..]; }
+                float bitten = whole - Hale(foe); double off = wolf.Pos.DistanceTo(from); Check("a team that stands in harness bites back, and stays in its place", bitten >= 8 && off < 2.5 && t.Team.Traces.Count == 2, $"{bitten:0.0} harm done, first after {first:0.0} s, the wolf {off:0.0} blocks from where it stood, {t.Team.Traces.Count} in the team; hit {hits} times, {beat.Beats} ticks, could turn {turns:0} before and {ai.PathTraverser.curTurnRadPerSec:0} now, did:{did}");
 
                 // and the harness of one that dies
                 var dies = t.Wolves[0]; var there = dies.Pos.XYZ; dies.Die(EnumDespawnReason.Death, new DamageSource { Source = EnumDamageSource.Unknown, Type = EnumDamageType.Injury }); yield return 1.5; int left = Lying("sledwerks:sledharness", there, 5);
@@ -951,18 +962,18 @@ namespace SledRobot
                 var keeper = Person("keeper", 995301); keeper.Slot.Itemstack = new ItemStack(sapi.World.GetItem(new AssetLocation("game:redmeat-raw")), 1); bool worn = sleds.TryHarness(null, all[1], null), fed = sleds.FeedAnimal(keeper.Player, all[2], keeper.Slot);
                 int Light(Entity e) => ba.GetLightLevel(e.Pos.AsBlockPos, EnumLightLevelType.MaxLight); for (double s = 0; s < 12 && all.Any(e => Light(e) >= 8); s += .2) yield return .2; string light = string.Join("/", all.Select(Light));
                 string Says(Entity e) { var s = new System.Text.StringBuilder(); e.GetBehavior<EntityBehaviorDespawn>().GetInfoText(s); return s.ToString().Trim(); } string warned = string.Join("|", all.Select(e => Says(e) == "" ? "-" : "dark"));
-                foreach (var e in all) e.GetBehavior<EntityBehaviorDespawn>().DeathTime = 400; for (double s = 0; s < 9; s += .1) { foreach (var e in all) e.NearestPlayerDistance = 99; yield return .1; }
-                Check("in the dark a wild wolf vanishes, one in harness and a pup fed by hand stay", worn && fed && !all[0].Alive && all[1].Alive && all[2].Alive && warned == "dark|-|-", $"light {light}; wild one there {all[0].Alive}, in harness {all[1].Alive}, fed pup {all[2].Alive}; the game warns of the dark at: {warned}"); Despawn(all);
+                var beat = Feel(all[0]); var gone = all[0].GetBehavior<EntityBehaviorDespawn>(); string clock = ""; foreach (var e in all) e.GetBehavior<EntityBehaviorDespawn>().DeathTime = 400; for (double s = 0; s < 9; s += .1) { foreach (var e in all) e.NearestPlayerDistance = 99; if ((int)(s * 10 + .5) % 15 == 0) clock += FormattableString.Invariant($" {gone.DeathTime:0}/{Light(all[0])}"); yield return .1; }
+                Check("in the dark a wild wolf vanishes, one in harness and a pup fed by hand stay", worn && fed && !all[0].Alive && all[1].Alive && all[2].Alive && warned == "dark|-|-", $"light {light}; wild one there {all[0].Alive}, in harness {all[1].Alive}, fed pup {all[2].Alive}; the game warns of the dark at: {warned}; the wild one had {beat.Beats} ticks, vanishes after {gone.DespawnSeconds:0} s in the dark, seconds and light:{clock}"); Despawn(all);
             }
 
             // a pup on the game's own rope grows up, and one that runs free
             {
                 var free = SpawnAnimal("game:wolf-eurasian-baby-male", x0 + 62, ty + 1.05, Lane(1), 0); free.WatchedAttributes.SetInt(HandRearing.AttrMeals, 5); free.WatchedAttributes.SetBool(HandRearing.AttrTrusts, true); free.WatchedAttributes.GetTreeAttribute("grow").SetDouble("timeSpawned", sapi.World.Calendar.TotalHours - 400);
-                var pup = SpawnAnimal("game:wolf-eurasian-baby-male", x0 + 40, ty + 1.05, Lane(1), 0); pup.WatchedAttributes.SetInt(HandRearing.AttrMeals, 5); pup.WatchedAttributes.SetBool(HandRearing.AttrTrusts, true); var post = new BlockPos(x0 + 42, ty + 1, (int)Lane(1), 0); ba.SetBlock(rock, post);
+                var pup = SpawnAnimal("game:wolf-eurasian-baby-male", x0 + 40, ty + 1.05, Lane(1), 0); pup.WatchedAttributes.SetInt(HandRearing.AttrMeals, 5); pup.WatchedAttributes.SetBool(HandRearing.AttrTrusts, true); var post = new BlockPos(x0 + 42, ty + 1, (int)Lane(1), 0); ba.SetBlock(Id("game:woodenfence-oak-empty-free"), post);
                 var knots = sapi.ModLoader.GetModSystem<ClothManager>(); var lead = ClothSystem.CreateRope(sapi, knots, post.ToVec3d().Add(.5, 1, .5), pup.Pos.XYZ.Add(0, .5, 0), null); knots.RegisterCloth(lead); lead.FirstPoint.PinTo(post, new Vec3f(.5f, 1, .5f)); pup.GetBehavior<EntityBehaviorRopeTieable>().Attach(lead, lead.LastPoint); yield return .5; bool tied = lead.LastPoint.PinnedToEntity == pup;
                 pup.WatchedAttributes.GetTreeAttribute("grow").SetDouble("timeSpawned", sapi.World.Calendar.TotalHours - 400); for (double s = 0; s < 8 && (pup.Alive || free.Alive); s += .1) yield return .1; yield return 2;
-                var grown = sapi.World.GetEntitiesAround(post.ToVec3d(), 10, 6, e => e.Code.Path.Contains("wolf") && e.Code.Path.Contains("adult") && HandRearing.Trusts(e)).FirstOrDefault(); int its = grown?.GetBehavior<EntityBehaviorRopeTieable>()?.ClothIds?.value.Count(i => i == lead.ClothId) ?? 0; bool held = grown != null && lead.LastPoint.PinnedToEntity == grown && lead.FirstPoint.Pinned; float stays = grown?.GetBehavior<EntityBehaviorDespawn>()?.DespawnSeconds ?? 0;
-                Check("a pup on a rope is still on it when it is a wolf", tied && !pup.Alive && held && its == 1 && stays > 1e6, $"tied as a pup {tied}, grown up {!pup.Alive && grown != null}, the rope holds the wolf {held}, it knows {its} rope, and does not vanish in the dark {stays > 1e6}");
+                var grown = sapi.World.GetEntitiesAround(post.ToVec3d(), 10, 6, e => e.Code.Path.Contains("wolf") && e.Code.Path.Contains("adult") && HandRearing.Trusts(e)).FirstOrDefault(); int its = grown?.GetBehavior<EntityBehaviorRopeTieable>()?.ClothIds?.value.Count(i => i == lead.ClothId) ?? 0; bool held = grown != null && lead.LastPoint.PinnedToEntity == grown, post2 = lead.FirstPoint.Pinned; float stays = grown?.GetBehavior<EntityBehaviorDespawn>()?.DespawnSeconds ?? 0;
+                Check("a pup on a rope is still on it when it is a wolf", tied && !pup.Alive && held && post2 && its == 1 && stays > 1e6, $"tied as a pup {tied}, grown up {!pup.Alive && grown != null}, the rope holds the wolf {held} and the post {post2}, it knows {its} rope, and does not vanish in the dark {stays > 1e6}");
                 var loose = sapi.World.GetEntitiesAround(free.Pos.XYZ, 9, 6, e => e != grown && e.Code.Path.Contains("wolf") && e.Code.Path.Contains("adult") && e.Alive).ToArray(); var dark = loose.FirstOrDefault()?.GetBehavior<EntityBehaviorDespawn>(); var line = new System.Text.StringBuilder(); dark?.GetInfoText(line);
                 Check("a pup raised by hand becomes one tame wolf that stays", !free.Alive && loose.Length == 1 && HandRearing.Trusts(loose[0]) && dark?.DespawnSeconds > 1e6 && line.Length == 0, $"the pup is gone {!free.Alive}, wolves in its place {loose.Length}, trusts people {loose.Length > 0 && HandRearing.Trusts(loose[0])}, stays in the dark {dark?.DespawnSeconds > 1e6}, warned of it {line.Length > 0}"); foreach (var e in loose) e.Die(EnumDespawnReason.Removed);
                 lead.FirstPoint.UnPin(); lead.LastPoint.UnPin(); knots.UnregisterCloth(lead.ClothId); if (grown != null) grown.Die(EnumDespawnReason.Removed); Despawn(new[] { pup, free });
@@ -972,7 +983,7 @@ namespace SledRobot
             {
                 int sx = x0 + 10, sz = (int)Lane(3), y = ty + 1; foreach (var (code, dx, dy) in new[] { ("sledhandlebar-low-east", 0, 0), ("sledbed-iron-bed-east", 1, 0), ("sledbed-iron-bow-east", 2, 0), ("sledbag-back-on-east", 1, 1) }) ba.SetBlock(Id("sledwerks:" + code), new BlockPos(sx + dx, y + dy, sz, 0));
                 Somebody guest = Person("guest", 995302), landlord = Person("landlord", 995303), thief = Person("thief", 995304), friend = Person("friend", 995305); bool ready = sleds.LaunchSled(guest.Player, new BlockPos(sx, y, sz, 0), out var sled); yield return .5; if (!ready) { Check("a small sled is readied", false, "no sled"); yield break; }
-                BlockPos At(string what) => sled.GetBlockPositions().First(c => sled.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:" + what)).Copy(); var bar = At("sledhandlebar"); var bag = At("sledbag"); foreach (var p in new[] { guest, landlord, thief, friend }) p.Body.Pos.SetPos(sled.LocalToWorld(new Vec3d(bar.X + .5, bar.Y + 1, bar.Z + .5)));
+                BlockPos At(string what) => sled.GetBlockPositions().First(c => sled.GetBlockCode(c.X, c.Y, c.Z).StartsWith("sledwerks:" + what)).Copy(); var bar = At("sledhandlebar"); var bag = At("sledbag"); foreach (var p in new[] { guest, landlord, thief, friend }) p.Body.Pos.SetPos(sled.LocalToWorld(new Vec3d(bar.X + .4, bar.Y + .24, bar.Z + .5)));
                 void Grip(Somebody p, bool sneak = false) => sleds.UseHandlebarAboard(p.Player, sled, bar, sneak); string Drives() => sleds.GetTeam(sled.Id)?.DriverUid; bool Bag(Somebody p) => SledModSystem.MayUse(sapi.World, p.Player, atlas.LivePos(sled.Id, bag.X, bag.Y, bag.Z)); void Let(Somebody p) => sleds.HandleInput(p.Player, new SledInputPacket { LetGo = true });
 
                 Grip(guest); bool took = Drives() == guest.Player.PlayerUID; Grip(thief, true); yield return .3; bool whole = atlas.GetBody(sled.Id) != null && Drives() == guest.Player.PlayerUID && thief.Told.Contains("sledwerks-sled-taken"); Let(guest); bool open = Bag(thief) && Bag(landlord);
@@ -999,12 +1010,23 @@ namespace SledRobot
             ClearWorld(); yield return .2;
         }
 
+        /// <summary>The work of one thread, as the processor counts it. A clock also counts the time in which other programs had the processor, and there are always some.</summary>
+        sealed class Work
+        {
+            [DllImport("kernel32")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+            [DllImport("kernel32")] static extern IntPtr GetCurrentThread();
+            static ulong Now() => OperatingSystem.IsWindows() && QueryThreadCycleTime(GetCurrentThread(), out ulong c) ? c : (ulong)Stopwatch.GetTimestamp();
+            static readonly double inOneMs = Enumerable.Range(0, 20).Max(_ => { var w = Stopwatch.StartNew(); ulong a = Now(); while (w.Elapsed.TotalMilliseconds < 1) { } return (Now() - a) / w.Elapsed.TotalMilliseconds; });
+            ulong from, sum;
+            public void Start() => from = Now(); public void Stop() => sum += Now() - from; public void Reset() => sum = 0; public double Ms => sum / inOneMs;
+        }
+
         /// <summary>Passes the calls of the physics on and takes the time.</summary>
         sealed class Timed : IForceProvider
         {
-            public IForceProvider Real; public readonly Stopwatch Clock = new();
+            public IForceProvider Real; public readonly Stopwatch Clock = new(); public readonly Work Work = new(); public int Calls;
             public string ProviderId => Real.ProviderId;
-            public void ApplyForces(ISubGridBody body, double dt, ICoreServerAPI api) { Clock.Start(); Real.ApplyForces(body, dt, api); Clock.Stop(); }
+            public void ApplyForces(ISubGridBody body, double dt, ICoreServerAPI api) { Calls++; Clock.Start(); Work.Start(); Real.ApplyForces(body, dt, api); Work.Stop(); Clock.Stop(); }
         }
 
         /// <summary>Ten full teams at once: what SledWerks costs the server, measured in the calls that the physics itself makes.</summary>
@@ -1013,16 +1035,16 @@ namespace SledRobot
             ClearWorld();
             var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; int x0 = sp.X - 10, x1 = sp.X + 110, z0 = sp.Z + 16, z1 = z0 + 100; foreach (var w in EnsureChunks(x0, x1, 10, z0, z1)) yield return w; int ty = Math.Max(4, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(sp.X, 0, sp.Z + 20, 0))); BuildPad(x0, x1, ty, z0, z1, "game:snowblock"); yield return .3;
             var all = new List<(ISubGridBody Sled, EntityAgent[] Wolves, SledTeamSystem.SledTeam Team)>(); for (int n = 0; n < 10; n++) { all.Add(Team("ten-" + n, x0 + 6, ty, z0 + 7 + n * 9.5, 10, pairs: 4)); yield return .2; } yield return 1;
-            var slow = typeof(SledTeamSystem).GetMethod("TickSlow", BindingFlags.NonPublic | BindingFlags.Instance); var slowly = new Stopwatch(); int ticks = 0; long count = sapi.Event.RegisterGameTickListener(_ => ticks++, 0); var timed = new Timed { Real = sleds }; double run = 0, stand = 0, way = 0, most = 0; int still = 0, ran = 0;
+            var slow = typeof(SledTeamSystem).GetMethod("TickSlow", BindingFlags.NonPublic | BindingFlags.Instance); var slowly = new Work(); int ticks = 0; long count = sapi.Event.RegisterGameTickListener(_ => ticks++, 0); var timed = new Timed { Real = sleds }; double run = 0, stand = 0, way = 0, most = 0, clock = 0, five = 0; int still = 0, ran = 0, calls = 0;
             try
             {
-                atlas.RegisterForceProvider(timed); void Zero() { ticks = 0; timed.Clock.Reset(); slowly.Reset(); } void Look() { slowly.Start(); slow.Invoke(sleds, new object[] { 0f }); slowly.Stop(); } double Cost() => (timed.Clock.Elapsed.TotalMilliseconds + slowly.Elapsed.TotalMilliseconds) / Math.Max(1, ticks);
+                atlas.RegisterForceProvider(timed); void Zero() { ticks = timed.Calls = 0; timed.Clock.Reset(); timed.Work.Reset(); slowly.Reset(); } void Look() { slowly.Start(); slow.Invoke(sleds, new object[] { 0f }); slowly.Stop(); } double Cost() => (timed.Work.Ms + slowly.Ms) / Math.Max(1, ticks);
                 foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 1.5; Zero(); for (int k = 0; k < 20; k++) { yield return .2; Look(); } stand = Cost(); still = ticks;
-                var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 2, headingRad: 0, braked: false); yield return 1.5; Zero(); for (int k = 0; k < 30; k++) { double was = timed.Clock.Elapsed.TotalMilliseconds; int at = ticks; yield return .2; most = Math.Max(most, (timed.Clock.Elapsed.TotalMilliseconds - was) / Math.Max(1, ticks - at)); Look(); } run = Cost(); ran = ticks; way = all.Select((t, i) => t.Sled.Position.DistanceTo(from[i])).Min();
+                var from = all.Select(t => t.Sled.Position.Clone()).ToArray(); foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 2, headingRad: 0, braked: false); yield return 1.5; Zero(); for (int k = 0; k < 30; k++) { double was = timed.Work.Ms; int at = ticks; yield return .2; most = Math.Max(most, (timed.Work.Ms - was) / Math.Max(1, ticks - at)); Look(); } run = Cost(); ran = ticks; calls = timed.Calls; clock = timed.Clock.Elapsed.TotalMilliseconds / Math.Max(1, ticks); five = slowly.Ms / 30; way = all.Select((t, i) => t.Sled.Position.DistanceTo(from[i])).Min();
             }
             finally { atlas.RegisterForceProvider(sleds); sapi.Event.UnregisterGameTickListener(count); }
             foreach (var t in all) sleds.CommandTeam(t.Sled.Id, pace: 0, braked: true); yield return 2;
-            Check("ten full teams at a run cost less than half a millisecond a tick, and next to nothing standing", way > 20 && all.All(t => t.Team.Traces.Count == 8) && ran > 60 && still > 40 && run < .5 && stand < .1, $"80 wolves, {run:0.000} ms a tick running, in the busiest fifth of a second {most:0.000}, {stand:0.000} standing, over {ran} and {still} ticks; the slowest sled came {way:0} blocks far, {all.Min(t => t.Team.Traces.Count)} to {all.Max(t => t.Team.Traces.Count)} in a team");
+            Check("ten full teams at a run cost less than half a millisecond a tick, and next to nothing standing", way > 20 && all.All(t => t.Team.Traces.Count == 8) && ran > 60 && still > 40 && run < .5 && stand < .1, $"80 wolves, {run:0.000} ms a tick running, in the busiest fifth of a second {most:0.000}, {stand:0.000} standing, over {ran} and {still} ticks, {run * ran / Math.Max(1, calls) / 8 * 1000:0.0} microseconds for one wolf in one of {(double)calls / Math.Max(1, ran) / 10:0.0} steps, {five:0.000} ms for each round five times a second; by the clock {clock:0.000}, with whatever else had the processor; the slowest sled came {way:0} blocks far, {all.Min(t => t.Team.Traces.Count)} to {all.Max(t => t.Team.Traces.Count)} in a team");
             foreach (var t in all) Despawn(t.Wolves); ClearWorld(); yield return .3;
         }
 
@@ -1455,7 +1477,7 @@ namespace SledRobot
             ISubGridBody Of(string tag) => atlas.GetAllBodies().FirstOrDefault(b => b.Tags.ContainsKey(tag)); ISubGridBody sled = Of("sld.savepose"), solo = Of("sld.solo"); var team = sled == null ? null : sleds.GetTeam(sled.Id);
             double off = sled?.Tags["sld.savepose"].Split(';') is { Length: 3 } s ? sled.Position.DistanceTo(double.Parse(s[0], CultureInfo.InvariantCulture), double.Parse(s[1], CultureInfo.InvariantCulture), double.Parse(s[2], CultureInfo.InvariantCulture)) : 999;
             Check("both sleds of the old world are there, where they were left", sled != null && solo != null && off < .4 && sled.BlockCount == 16, $"sled {sled != null}, the one without a team {solo != null}, {off:0.00} blocks off, {sled?.BlockCount} of 16 blocks"); if (sled == null) yield break;
-            string unknown = string.Join(" ", new[] { "gangline", "sledharness", "snowhook" }.Where(c => sapi.World.GetItem(new AssetLocation("sledwerks", c)) == null)); var wolves = team?.Traces.Select(l => sapi.World.GetEntityById(l.EntityId) as EntityAgent).Where(e => e != null).ToList() ?? new();
+            string unknown = string.Join(" ", new[] { "gangline", "sledharness", "snowhook" }.Where(c => sapi.World.GetItem(new AssetLocation("sledwerks", c)) == null)); var wolves = team?.Traces.Select(l => sapi.World.GetEntityById(l.EntityId) as EntityAgent).Where(e => e != null).ToList() ?? new(); foreach (var w in wolves) Drive(w);
             Check("four wolves are still in harness on their old towlines, the claw is down, both hooks hold", wolves.Count == 4 && wolves.All(e => e.Alive && e.WatchedAttributes.GetBool(SledTeamSystem.AttrHarnessed)) && team.Braked && team.SnowHooked && sleds.GetTeam(solo?.Id ?? default)?.SnowHooked == true && unknown == "", $"{wolves.Count} of 4 wolves, claw {team?.Braked}, hook {team?.SnowHooked}, the other hook {sleds.GetTeam(solo?.Id ?? default)?.SnowHooked}, items that are gone: '{unknown}'");
             BuildPad(tx + 25, tx + 110, sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(tx + 22, 0, tz, 0)), tz - 6, tz + 14, "game:snowblock"); yield return .2;
             Check("and no darkness makes them vanish any more", wolves.All(e => e.GetBehavior<EntityBehaviorDespawn>()?.DespawnSeconds > 1e6), string.Join("/", wolves.Select(e => $"{e.GetBehavior<EntityBehaviorDespawn>()?.DespawnSeconds:0}"))); var from = sled.Position.Clone(); float Health(Entity e) => e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 0; var hale = wolves.Select(Health).ToArray(); bool free = sleds.PullSnowHook(null, sled); sleds.CommandTeam(sled.Id, pace: 2, headingRad: 0, braked: false); double near = 99, fast = 0;
