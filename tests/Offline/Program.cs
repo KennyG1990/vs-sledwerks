@@ -50,6 +50,21 @@ namespace OfflineTests
 
     sealed class FakeAnimal : EntityAgent
     {
+        static readonly ICoreAPI StubApi = MakeStubApi();
+        static readonly IWorldAccessor StubWorld = MakeStubWorld();
+        static ICoreAPI MakeStubApi()
+        {
+            var (api, ctl) = MockProxy.Create<ICoreAPI>();
+            ctl.Handlers["Side"] = _ => EnumAppSide.Server;
+            return api;
+        }
+        static IWorldAccessor MakeStubWorld()
+        {
+            var (w, ctl) = MockProxy.Create<IWorldAccessor>();
+            ctl.Handlers["Side"] = _ => EnumAppSide.Server;
+            return w;
+        }
+
         public CountingSyncedTree Tree { get; }
         public FakeAnimal(long id, string code, Vec3d pos, int gen = 0, bool harnessed = false, string draftId = "", string ownerUid = "", string harnessItem = "sledwerks:sledharness", string groups = "")
         {
@@ -57,6 +72,11 @@ namespace OfflineTests
             Code = new AssetLocation(code);
             Alive = true;
             OnGround = true;
+            Api = StubApi;
+            World = StubWorld;
+            var srvProps = new EntityServerProperties(Array.Empty<JsonObject>(), new Dictionary<string, JsonObject>()) { Behaviors = new List<EntityBehavior>() };
+            var cliProps = new EntityClientProperties(Array.Empty<JsonObject>(), new Dictionary<string, JsonObject>()) { Behaviors = new List<EntityBehavior>() };
+            Properties = new EntityProperties { Server = srvProps, Client = cliProps };
             Pos.SetPos(pos.X, pos.Y, pos.Z);
             Tree = new CountingSyncedTree();
             if (gen > 0) Tree.SetInt("generation", gen);
@@ -82,9 +102,13 @@ namespace OfflineTests
         public string Name;
         public Vec3d Position;
         public Vec3d Velocity = new(0, 0, 0);
+        public Vec3d AngularVelocity = new(0, 0, 0);
+        public Vec3d Inertia = new(100, 100, 100);
         public double Mass = 600;
         public double BoundingRadius = 2.0;
         public bool OnGround = true;
+        public bool IsSleeping = false;
+        public long BlocksVersion = 1;
         public readonly Dictionary<string, string> Tags = new();
         public readonly Dictionary<string, double> Signals = new();
         public readonly Dictionary<(int, int, int), string> Blocks = new();
@@ -101,9 +125,15 @@ namespace OfflineTests
             ctl.Handlers["Name"] = _ => Name;
             ctl.Handlers["Position"] = _ => Position;
             ctl.Handlers["LinearVelocity"] = _ => Velocity;
+            ctl.Handlers["AngularVelocity"] = _ => AngularVelocity;
+            ctl.Handlers["Inertia"] = _ => Inertia;
             ctl.Handlers["Mass"] = _ => Mass;
             ctl.Handlers["BoundingRadius"] = _ => BoundingRadius;
             ctl.Handlers["OnGround"] = _ => OnGround;
+            ctl.Handlers["IsSleeping"] = _ => IsSleeping;
+            ctl.Handlers["BlocksVersion"] = _ => BlocksVersion;
+            ctl.Handlers["AddForce"] = _ => null;
+            ctl.Handlers["AddTorque"] = _ => null;
             ctl.Handlers["Tags"] = _ => (IReadOnlyDictionary<string, string>)Tags;
             ctl.Handlers["SetTag"] = a =>
             {
@@ -133,6 +163,7 @@ namespace OfflineTests
         public RopeEnd B;
         public double Length;
         public double Full;
+        public double Tension;
         public string Note = "";
         public readonly IRope Proxy;
 
@@ -146,6 +177,9 @@ namespace OfflineTests
             ctl.Handlers["B"] = _ => B;
             ctl.Handlers["Length"] = _ => Length;
             ctl.Handlers["Full"] = _ => Full;
+            ctl.Handlers["Tension"] = _ => Tension;
+            ctl.Handlers["EffectiveBreaks"] = _ => Spec?.Breaks ?? 10000.0;
+            ctl.Handlers["Guides"] = _ => (IReadOnlyList<RopeGuide>)Array.Empty<RopeGuide>();
             ctl.Handlers["get_Note"] = _ => Note;
             ctl.Handlers["set_Note"] = a2 => { Note = (string)a2[0]; return null; };
             Proxy = p;
@@ -164,6 +198,7 @@ namespace OfflineTests
         public readonly List<(string PlayerUid, SledStatusPacket Packet)> SentStatus = new();
         public readonly Dictionary<int, PlayerGroup> GroupsById = new();
         public bool ClaimsGranted = true;
+        public System.Func<IPlayer, BlockPos, bool> ClaimsTryAccess;
         public bool ForceProviderRegistered;
         public Action<IRope, IRope> RopeBrokeHandler;
 
@@ -181,6 +216,12 @@ namespace OfflineTests
             aCtl.Handlers["GetBody"] = a => Bodies.FirstOrDefault(b => b.Id == (Guid)a[0])?.Proxy;
             aCtl.Handlers["Ropes"] = _ => (IReadOnlyCollection<IRope>)Ropes.Select(r => r.Proxy).ToList();
             aCtl.Handlers["GetRope"] = a => Ropes.FirstOrDefault(r => r.Id == (Guid)a[0])?.Proxy;
+            aCtl.Handlers["AddRope"] = a =>
+            {
+                var r = new FakeRope((RopeSpec)a[0], (RopeEnd)a[1], (RopeEnd)a[2], (double)a[3], (double)a[4]);
+                Ropes.Add(r);
+                return r.Proxy;
+            };
             aCtl.Handlers["RemoveRope"] = a => { Ropes.RemoveAll(r => r.Id == (Guid)a[0]); return null; };
             aCtl.Handlers["TieRope"] = a =>
             {
@@ -194,11 +235,20 @@ namespace OfflineTests
             ObjectCache["atlasphysics.api"] = Atlas;
 
             var (claims, clCtl) = MockProxy.Create<ILandClaimAPI>();
-            clCtl.Handlers["TryAccess"] = _ => ClaimsGranted;
-            clCtl.Handlers["TestAccess"] = _ => ClaimsGranted ? EnumWorldAccessResponse.Granted : EnumWorldAccessResponse.LandClaimed;
+            clCtl.Handlers["TryAccess"] = a => ClaimsTryAccess != null ? ClaimsTryAccess(a[0] as IPlayer, a[1] as BlockPos) : ClaimsGranted;
+            clCtl.Handlers["TestAccess"] = a => (ClaimsTryAccess != null ? ClaimsTryAccess(a[0] as IPlayer, a[1] as BlockPos) : ClaimsGranted)
+                ? EnumWorldAccessResponse.Granted : EnumWorldAccessResponse.LandClaimed;
+
+            var snowBlock = new Block { BlockId = 1, BlockMaterial = EnumBlockMaterial.Snow, WalkSpeedMultiplier = 1.0f };
+            var airBlock = new Block { BlockId = 0, BlockMaterial = EnumBlockMaterial.Air, WalkSpeedMultiplier = 1.0f };
+            var (ba, baCtl) = MockProxy.Create<IBlockAccessor>();
+            baCtl.Handlers["MapSizeY"] = _ => 256;
+            baCtl.Handlers["GetBlock"] = a => (a.Length > 0 && a[0] is BlockPos bp && bp.Y <= 9) ? snowBlock : airBlock;
 
             var (world, wCtl) = MockProxy.Create<IServerWorldAccessor>();
             wCtl.Handlers["Claims"] = _ => claims;
+            wCtl.Handlers["BlockAccessor"] = _ => ba;
+            wCtl.Handlers["Api"] = _ => Sapi;
             wCtl.Handlers["GetEntityById"] = a => Entities.TryGetValue((long)a[0], out var e) ? e : null;
             wCtl.Handlers["PlayerByUid"] = a => Players.TryGetValue((string)a[0], out var p) ? p : null;
             wCtl.Handlers["AllOnlinePlayers"] = _ => Players.Values.Cast<IPlayer>().ToArray();
@@ -794,6 +844,265 @@ namespace OfflineTests
                 && !SledTeamSystem.TryParseGangNote("unrelated", out _, out _));
         }
 
+        static void TestReviewFixesB1ToN2(string repoRoot)
+        {
+            string sledJson = File.ReadAllText(Path.Combine(repoRoot, "SledWerks/assets/sledwerks/config/sledanimals.json"));
+            var coilSpec = new RopeSpec { Kind = "ropewerks:coil-flax", Breaks = 15000 };
+            var traceSpec = new RopeSpec { Kind = SledTeamSystem.HullsTraceKind, Breaks = 9810 };
+
+            // --- B1: 3rd & 4th elk on a non-sled cart pull (never trapped in overtakes), fan abreast, and respect r.Length in downhill outrun ---
+            {
+                var h = new MockWorldHarness();
+                h.ObjectCache[SledTeamSystem.WhoKey] = (System.Func<long, Guid, string>)h.SimulateHullsWhoPulls;
+                var sys = new SledTeamSystem();
+                sys.StartServerSide(h.Sapi);
+                sys.Registry.LoadFromJson(sledJson, SampleDraftJson);
+
+                var cart = new FakeBody("vehicle", new Vec3d(0, 10, 0), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.DraftTag] = "1",
+                    [SledTeamSystem.DraftBowTag] = "east"
+                }) { Velocity = new Vec3d(0.5, 0, 0) };
+                h.Bodies.Add(cart);
+
+                var elks = new FakeAnimal[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    // All 4 elk stand 3.2 blocks ahead of the bow hitch (x=1.0 -> animX=4.2) on 3.2-block RopeWerks coils (r.Full=12.0).
+                    elks[i] = new FakeAnimal(801 + i, "game:tameddeer-elk-adult-male", new Vec3d(4.2, 10, 0), harnessed: true, draftId: "elk", ownerUid: "alice", harnessItem: "horizonshulls:harness");
+                    h.Entities[801 + i] = elks[i];
+                    var r = new FakeRope(coilSpec, RopeEnd.ToEntity(801 + i, new Vec3d(0, 1.15, 0), 0), RopeEnd.ToBody(cart.Id, new Vec3d(1, 0.5, 0), new BlockPos(1, 0, 0, 0)), 3.2, 12.0) { Tension = 50 };
+                    h.Ropes.Add(r);
+                }
+
+                var team = sys.CommandTeam(cart.Id, pace: 1);
+                sys.ApplyForces(cart.Proxy, 0.05, h.Sapi);
+                double[] pulls = elks.Select(e => e.Attributes.GetDouble("atlasPullFx", 0)).ToArray();
+                double[] walkZ = elks.Select(e => e.Controls.WalkVector.Z).ToArray();
+                for (int step = 0; step < 8; step++)
+                {
+                    foreach (var e in elks) e.Pos.Z += e.Pos.Motion.Z * 60.0 * 0.05;
+                    sys.ApplyForces(cart.Proxy, 0.05, h.Sapi);
+                }
+                double[] posZ = elks.Select(e => e.Pos.Z).ToArray();
+                Check("B1 all 4 elk on cart (3.2 b coil, 12 b full) emit positive atlasPullFx without trapping #3/#4 in overtakes",
+                    team != null && team.Traces.Count == 4 && pulls.All(p => p > 10.0),
+                    $"pulls=[{string.Join(", ", pulls.Select(p => p.ToString("0.0")))}]");
+                Check("B1 4 elk on cart fan abreast symmetrically (strictly monotonic WalkVector.Z and fanned Z positions)",
+                    walkZ[0] < walkZ[1] && walkZ[1] < 0 && walkZ[2] > 0 && walkZ[2] < walkZ[3]
+                    && posZ[0] < posZ[1] && posZ[1] < 0 && posZ[2] > 0 && posZ[2] < posZ[3],
+                    $"walkZ=[{string.Join(", ", walkZ.Select(z => z.ToString("0.0000")))}], posZ=[{string.Join(", ", posZ.Select(z => z.ToString("0.00")))}]");
+
+                // Also verify 3 elk on horizonshulls:trace (r.Length=2.8, r.Full=3.3) all emit positive pull!
+                var cartT = new FakeBody("vehicle", new Vec3d(0, 10, 20), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.DraftTag] = "1",
+                    [SledTeamSystem.DraftBowTag] = "east"
+                }) { Velocity = new Vec3d(0.4, 0, 0) };
+                h.Bodies.Add(cartT);
+                var tElks = new FakeAnimal[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    tElks[i] = new FakeAnimal(821 + i, "game:tameddeer-elk-adult-male", new Vec3d(3.8, 10, 20), harnessed: true, draftId: "elk", ownerUid: "alice", harnessItem: "horizonshulls:harness");
+                    h.Entities[821 + i] = tElks[i];
+                    h.Ropes.Add(new FakeRope(traceSpec, RopeEnd.ToEntity(821 + i, new Vec3d(0, 1.15, 0), 0), RopeEnd.ToBody(cartT.Id, new Vec3d(1, 0.5, 0), new BlockPos(1, 0, 0, 0)), 2.8, 3.3) { Tension = 40 });
+                }
+                sys.CommandTeam(cartT.Id, pace: 1);
+                sys.ApplyForces(cartT.Proxy, 0.05, h.Sapi);
+                double[] tPulls = tElks.Select(e => e.Attributes.GetDouble("atlasPullFx", 0)).ToArray();
+                Check("B1 3rd elk on horizonshulls:trace (2.8/3.3) also emits positive pull",
+                    tPulls.All(p => p > 10.0), $"pulls=[{string.Join(", ", tPulls.Select(p => p.ToString("0.0")))}]");
+
+                // Downhill outrun: cart rolls at 4.0 b/s (> elk walk 2.4 b/s); elk #3 at ahead=3.1 on 3.2 b rope (r.Full=12.0).
+                // With keep = r.Length - 0.6 = 2.6 < 3.1, elk #3 must slow below 4.0 b/s (NOT overshoot to keep=4.4 > 3.2) and emit 0 pull.
+                cart.Velocity = new Vec3d(4.0, 0, 0);
+                for (int i = 0; i < 4; i++)
+                {
+                    elks[i].Pos.SetPos(4.1, 10, 0);
+                    elks[i].Pos.Motion.Set(4.0 / 60.0, 0, 0);
+                }
+                sys.ApplyForces(cart.Proxy, 0.05, h.Sapi);
+                double elk3SpeedAfter = elks[2].Pos.Motion.X * 60.0;
+                double elk3PullOutrun = elks[2].Attributes.GetDouble("atlasPullFx", -1);
+                Check("B1 downhill outrun on cart respects r.Length (keep=2.6 < 3.1 slows elk #3 below cart speed 4.0, 0 pull)",
+                    elk3SpeedAfter < 3.95 && elk3PullOutrun == 0.0,
+                    $"elk3Speed={elk3SpeedAfter:0.000}, pull={elk3PullOutrun:0.0}");
+                sys.Dispose();
+            }
+
+            // --- B2: Claimed-land cart theft exploit blocked in BeginGangline & HitchGangline ---
+            {
+                var h = new MockWorldHarness();
+                h.ObjectCache[SledTeamSystem.WhoKey] = (System.Func<long, Guid, string>)h.SimulateHullsWhoPulls;
+                // Exact Horizons & Hulls cart behavior: horizonshulls.mayhandle returns true for non-ship carts.
+                h.ObjectCache[SledTeamSystem.HullsMayHandleKey] = (System.Func<IServerPlayer, Guid, bool>)((_, _) => true);
+                var sys = new SledTeamSystem();
+                sys.StartServerSide(h.Sapi);
+                sys.Registry.LoadFromJson(sledJson, SampleDraftJson);
+
+                var alice = h.AddPlayer("alice", new Vec3d(0, 10, 0));
+                var bob = h.AddPlayer("bob", new Vec3d(2, 10, 0));
+                // Alice's claim covers x <= 1; x >= 2 is unclaimed outside the claim.
+                h.ClaimsTryAccess = (p, pos) => p?.PlayerUID == "alice" || (pos != null && pos.X >= 2);
+
+                var aliceCart = new FakeBody("vehicle", new Vec3d(0, 10, 0), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.DraftTag] = "1",
+                    [SledTeamSystem.DraftBowTag] = "east",
+                    [SledTeamSystem.DraftLastDriverTag] = "alice"
+                });
+                var aliceSled = new FakeBody("sled", new Vec3d(0, 10, 5), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.SledTag] = "1",
+                    [SledTeamSystem.TeamOwnerTag] = "sledwerks",
+                    [SledTeamSystem.SledBowTag] = "east",
+                    [SledTeamSystem.ReadiedByTag] = "alice"
+                });
+                h.Bodies.AddRange(new[] { aliceCart, aliceSled });
+
+                var bobWolf = new FakeAnimal(851, "game:wolf-eurasian-adult-male", new Vec3d(3, 10, 0), gen: 2, harnessed: true, draftId: "wolf", ownerUid: "bob");
+                var aliceWolf = new FakeAnimal(852, "game:wolf-eurasian-adult-male", new Vec3d(3, 10, 5), gen: 2, harnessed: true, draftId: "wolf", ownerUid: "alice");
+                h.Entities[851] = bobWolf; h.Entities[852] = aliceWolf;
+
+                sys.BeginGangline(bob, aliceCart.Proxy, new Vec3d(0.5, 0.5, 0.5), new BlockPos(0, 0, 0, 0));
+                var stolenCartRope = sys.HitchGangline(bob, bobWolf, aliceCart.Proxy, new Vec3d(0.5, 0.5, 0.5), new BlockPos(0, 0, 0, 0));
+                var stolenSledRope = sys.HitchGangline(bob, bobWolf, aliceSled.Proxy, new Vec3d(0.5, 0.5, 0.5), new BlockPos(0, 0, 0, 0));
+                var ownSledRope = sys.HitchGangline(alice, aliceWolf, aliceSled.Proxy, new Vec3d(0.5, 0.5, 0.5), new BlockPos(0, 0, 0, 0));
+                Check("B2 stranger Bob cannot clip or hitch sledwerks:gangline onto Alice's cart on Alice's claim",
+                    stolenCartRope == null && h.Errors.TryGetValue("bob", out var bErrs) && bErrs.Contains("sledwerks-gangline-need-sled") && h.Ropes.All(r => r.B.BodyId != aliceCart.Id));
+                Check("B2 stranger Bob cannot hitch onto Alice's claimed sled, while Alice can",
+                    stolenSledRope == null && ownSledRope != null);
+                sys.Dispose();
+            }
+
+            // --- B3: StakeSnowHook strictly sled-only + sled claim/team authorization ---
+            {
+                var h = new MockWorldHarness();
+                h.ObjectCache[SledTeamSystem.WhoKey] = (System.Func<long, Guid, string>)h.SimulateHullsWhoPulls;
+                h.ObjectCache[SledTeamSystem.HullsMayHandleKey] = (System.Func<IServerPlayer, Guid, bool>)((_, _) => true);
+                var sys = new SledTeamSystem();
+                sys.StartServerSide(h.Sapi);
+                sys.Registry.LoadFromJson(sledJson, SampleDraftJson);
+
+                var alice = h.AddPlayer("alice", new Vec3d(0, 10, 0));
+                var bob = h.AddPlayer("bob", new Vec3d(3, 10, 0));
+                // Alice's claim covers x <= 1; snow block at x = 3, y = 9 is outside Alice's claim.
+                h.ClaimsTryAccess = (p, pos) => p?.PlayerUID == "alice" || (pos != null && pos.X >= 2);
+                var snowOutsideClaim = new BlockPos(3, 9, 0, 0);
+
+                var aliceCart = new FakeBody("vehicle", new Vec3d(0, 10, 0), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.DraftTag] = "1",
+                    [SledTeamSystem.DraftBowTag] = "east",
+                    [SledTeamSystem.DraftBrakeTag] = "0"
+                });
+                var aliceShip = new FakeBody("ship", new Vec3d(1, 10, 1), new Dictionary<string, string>
+                {
+                    ["horizonshulls.bow"] = "north",
+                    [SledTeamSystem.DraftBrakeTag] = "0"
+                });
+                h.Bodies.AddRange(new[] { aliceCart, aliceShip });
+                var elkC = new FakeAnimal(861, "game:tameddeer-elk-adult-male", new Vec3d(3, 10, 0), harnessed: true, draftId: "elk", ownerUid: "alice", harnessItem: "horizonshulls:harness");
+                var elkS = new FakeAnimal(862, "game:tameddeer-elk-adult-male", new Vec3d(1, 10, -2), harnessed: true, draftId: "elk", ownerUid: "alice", harnessItem: "horizonshulls:harness");
+                h.Entities[861] = elkC; h.Entities[862] = elkS;
+                h.Ropes.Add(new FakeRope(traceSpec, RopeEnd.ToEntity(861, new Vec3d(0, 1.15, 0), 0), RopeEnd.ToBody(aliceCart.Id, new Vec3d(1, 0.5, 0), new BlockPos(1, 0, 0, 0)), 3.0, 4.0));
+                h.Ropes.Add(new FakeRope(traceSpec, RopeEnd.ToEntity(862, new Vec3d(0, 1.15, 0), 0), RopeEnd.ToBody(aliceShip.Id, new Vec3d(0, 0.5, -1), new BlockPos(0, 0, -1, 0)), 3.0, 4.0));
+                sys.CommandTeam(aliceCart.Id, pace: 0);
+                sys.CommandTeam(aliceShip.Id, pace: 0);
+
+                // Even with cart & ship active in teams within 3 blocks of unclaimed snow, StakeSnowHook must never match, tag, or brake them.
+                var hookAuto = sys.StakeSnowHook(bob, null, snowOutsideClaim);
+                var hookExplicit = sys.StakeSnowHook(bob, null, snowOutsideClaim, explicitBody: aliceCart.Proxy);
+                Check("B3 StakeSnowHook ignores foreign carts/ships in teams (neither tagged nor braked)",
+                    hookAuto == null && hookExplicit == null
+                    && !aliceCart.Tags.ContainsKey(SledTeamSystem.SnowHookTag)
+                    && aliceCart.Tags.GetValueOrDefault(SledTeamSystem.DraftBrakeTag) == "0"
+                    && !aliceShip.Tags.ContainsKey(SledTeamSystem.SnowHookTag)
+                    && aliceShip.Tags.GetValueOrDefault(SledTeamSystem.DraftBrakeTag) == "0");
+
+                // Claimed sled inside Alice's claim (x=0) with unclaimed snow at x=3: stranger Bob refused, owner Alice allowed.
+                var aliceSled = new FakeBody("sled", new Vec3d(0, 10, 0), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.SledTag] = "1",
+                    [SledTeamSystem.TeamOwnerTag] = "sledwerks",
+                    [SledTeamSystem.SledBowTag] = "east",
+                    [SledTeamSystem.ReadiedByTag] = "alice"
+                });
+                h.Bodies.Add(aliceSled);
+                var bobHookAuto = sys.StakeSnowHook(bob, null, snowOutsideClaim);
+                var bobHookExplicit = sys.StakeSnowHook(bob, null, snowOutsideClaim, explicitBody: aliceSled.Proxy);
+                Check("B3 stranger outside claim cannot stake snowhook onto Alice's claimed sled",
+                    bobHookAuto == null && bobHookExplicit == null && !aliceSled.Tags.ContainsKey(SledTeamSystem.SnowHookTag));
+                var aliceHook = sys.StakeSnowHook(alice, null, snowOutsideClaim, explicitBody: aliceSled.Proxy);
+                Check("B3 owner Alice can stake snowhook onto her own claimed sled",
+                    aliceHook != null && aliceSled.Tags.ContainsKey(SledTeamSystem.SnowHookTag));
+                bool bobPulled = sys.PullSnowHookAt(bob, snowOutsideClaim);
+                bool alicePulled = sys.PullSnowHookAt(alice, snowOutsideClaim);
+                Check("B3 stranger outside claim cannot pull Alice's staked snowhook, while Alice can",
+                    !bobPulled && alicePulled && !aliceSled.Tags.ContainsKey(SledTeamSystem.SnowHookTag));
+
+                // Unclaimed sled carrying Alice's wolf: stranger Bob refused by MayHandleTeam.
+                var openSled = new FakeBody("sled", new Vec3d(10, 10, 0), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.SledTag] = "1",
+                    [SledTeamSystem.TeamOwnerTag] = "sledwerks",
+                    [SledTeamSystem.SledBowTag] = "east"
+                });
+                h.Bodies.Add(openSled);
+                var aliceWolfOpen = new FakeAnimal(863, "game:wolf-eurasian-adult-male", new Vec3d(13, 10, 0), gen: 2, harnessed: true, draftId: "wolf", ownerUid: "alice");
+                h.Entities[863] = aliceWolfOpen;
+                h.Ropes.Add(new FakeRope(SledTeamSystem.GanglineSpec, RopeEnd.ToEntity(863, new Vec3d(0, 0.65, 0), 0), RopeEnd.ToBody(openSled.Id, new Vec3d(1, 0.5, 0), new BlockPos(1, 0, 0, 0)), 3.0, 3.5, "gang:row=0;side=-1"));
+                var bobHookTeam = sys.StakeSnowHook(bob, null, new BlockPos(12, 9, 0, 0), explicitBody: openSled.Proxy);
+                Check("B3 stranger Bob cannot stake snowhook onto unclaimed sled carrying Alice's wolf",
+                    bobHookTeam == null && !openSled.Tags.ContainsKey(SledTeamSystem.SnowHookTag));
+                sys.Dispose();
+            }
+
+            // --- N1 & N2: FinalizeTeam stamps DraftLastDriverTag when hitched while driving, and GiveRopesTheirPlaces prefers live PlayerByUid ---
+            {
+                var h = new MockWorldHarness();
+                h.ObjectCache[SledTeamSystem.WhoKey] = (System.Func<long, Guid, string>)h.SimulateHullsWhoPulls;
+                h.ObjectCache[SledTeamSystem.HullsMayHandleKey] = (System.Func<IServerPlayer, Guid, bool>)((_, _) => true);
+                h.GroupsById[77] = new PlayerGroup { Uid = 77, JoinPolicy = "inviteonly" };
+                var sys = new SledTeamSystem();
+                sys.StartServerSide(h.Sapi);
+                sys.Registry.LoadFromJson(sledJson, SampleDraftJson);
+
+                // N1: Alice takes reins on an empty cart on claimed land -> no DraftLastDriverTag yet; once an elk is hitched, FinalizeTeam stamps it.
+                var aliceNoGroup = h.AddPlayer("alice", new Vec3d(0, 10, 0));
+                var cart = new FakeBody("vehicle", new Vec3d(0, 10, 0), new Dictionary<string, string>
+                {
+                    [SledTeamSystem.DraftTag] = "1",
+                    [SledTeamSystem.DraftBowTag] = "east"
+                });
+                h.Bodies.Add(cart);
+                h.ClaimsGranted = false;
+                bool took = sys.UseReinsFromSeat(aliceNoGroup, cart.Id, new BlockPos(0, 0, 0, 0));
+                bool emptyUnstamped = !cart.Tags.ContainsKey(SledTeamSystem.DraftLastDriverTag);
+                var aliceElk = new FakeAnimal(871, "game:tameddeer-elk-adult-male", new Vec3d(3, 10, 0), harnessed: true, draftId: "elk", ownerUid: "alice", harnessItem: "horizonshulls:harness");
+                h.Entities[871] = aliceElk;
+                h.Ropes.Add(new FakeRope(traceSpec, RopeEnd.ToEntity(871, new Vec3d(0, 1.15, 0), 0), RopeEnd.ToBody(cart.Id, new Vec3d(1, 0.5, 0), new BlockPos(1, 0, 0, 0)), 3.0, 4.0));
+                sys.CommandTeam(cart.Id, pace: 0);
+                Check("N1 FinalizeTeam stamps horizonshulls.lastdriver once animal is hitched while driver holds reins",
+                    took && emptyUnstamped && cart.Tags.GetValueOrDefault(SledTeamSystem.DraftLastDriverTag) == "alice",
+                    $"tag={cart.Tags.GetValueOrDefault(SledTeamSystem.DraftLastDriverTag)}");
+
+                // N2: held.Driver is stale (aliceNoGroup without group 77), while live PlayerByUid("alice") now has private group 77 matching mate's elk.
+                h.AddPlayer("alice", new Vec3d(0, 10, 0), new[] { 77 });
+                var mateElk = new FakeAnimal(872, "game:tameddeer-elk-adult-male", new Vec3d(3, 10, 1), harnessed: true, draftId: "elk", ownerUid: "mate", harnessItem: "horizonshulls:harness", groups: "77");
+                h.Entities[872] = mateElk;
+                // Give aliceElk group 77 too so Whose.Together allows aliceElk + mateElk, isolating N2's held.Driver check!
+                aliceElk.WatchedAttributes.SetString("atlasHarnessGroups", "77");
+                var mateRope = new FakeRope(traceSpec, RopeEnd.ToEntity(872, new Vec3d(0, 1.15, 0), 0), RopeEnd.ToBody(cart.Id, new Vec3d(1, 0.5, 0), new BlockPos(1, 0, 0, 0)), 3.0, 4.0);
+                h.Ropes.Add(mateRope);
+                sys.CommandTeam(cart.Id, pace: 0);
+                Check("N2 GiveRopesTheirPlaces resolves live PlayerByUid(held.DriverUid) instead of stale held.Driver",
+                    mateRope.B.Tie == RopeTie.Body && sys.GetTeam(cart.Id).Traces.Count == 2,
+                    $"tie={mateRope.B.Tie}, count={sys.GetTeam(cart.Id)?.Traces.Count}");
+                sys.Dispose();
+            }
+        }
+
         static int Main(string[] args)
         {
             string repoRoot = args.Length > 0 ? args[0] : Directory.GetCurrentDirectory();
@@ -811,6 +1120,7 @@ namespace OfflineTests
             TestVersionPairMatrixAndLifecycle();
             TestUniversalCartShipBoulderAndDualRope(repoRoot);
             TestBowBrakePoleAndClaimInvariants(repoRoot);
+            TestReviewFixesB1ToN2(repoRoot);
             Console.WriteLine($"SUMMARY: {pass} PASS, {fail} FAIL");
             return fail == 0 ? 0 : 1;
         }

@@ -784,6 +784,10 @@ namespace SledWerks
         public void BeginGangline(IServerPlayer by, ISubGridBody body, Vec3d localAt, BlockPos cell = null)
         {
             if (by == null || body == null || localAt == null) return;
+            if (!body.Tags.ContainsKey(SledTag)) { Tell(by, "gangline-need-sled"); return; }
+            if (!BodyManagedByUs(body, 0, WhoPullsFn())) return;
+            var checkCell = cell ?? DefaultFrontBridle(body).Cell;
+            if (!SledModSystem.MayUse(sapi.World, by, body, checkCell) || !MayHandleTeam(by, body.Id)) return;
             pendingGanglines[by.PlayerUID] = (body.Id, localAt.Clone(), cell?.Copy(), sapi.World.ElapsedMilliseconds);
             int cur = CountGanglineOnBody(body.Id);
             Sound("effect/ropestretch", body.LocalToWorld(localAt));
@@ -881,6 +885,9 @@ namespace SledWerks
         public IRope HitchGangline(IServerPlayer by, Entity animal, ISubGridBody body, Vec3d localAt, BlockPos cell = null, int? forceRow = null, int? forceSide = null)
         {
             if (atlas == null || animal == null || !animal.Alive || body == null) return null;
+            // Legacy sledwerks:gangline is strictly for sleds; carts/ships use RopeWerks coils or Horizons & Hulls traces with their own claim/ownership guards.
+            if (!body.Tags.ContainsKey(SledTag)) { Tell(by, "gangline-need-sled"); return null; }
+            if (!BodyManagedByUs(body, 0, WhoPullsFn())) return null;
             if (SledShape.Old(body)) { Tell(by, "sled-old-ready"); return null; }
             if (!animal.WatchedAttributes.GetBool(AttrHarnessed))
             {
@@ -901,15 +908,8 @@ namespace SledWerks
                 localAt ??= def.LocalAt;
                 cell ??= def.Cell;
             }
-            // the animal may be their own, but the sled/vehicle asks as its bar/seat does: a wolf of theirs in front of it would keep its people from driving
-            if (by != null)
-            {
-                if (body.Tags.ContainsKey(SledTag))
-                {
-                    if (!SledModSystem.MayUse(sapi.World, by, body, cell)) return null;
-                }
-                else if (HullsMayHandleFn() is { } mayHandle && !mayHandle(by, body.Id)) return null;
-            }
+            // the animal may be their own, but the sled asks as its bar does: a wolf of theirs in front of it would keep its people from driving
+            if (by != null && !SledModSystem.MayUse(sapi.World, by, body, cell)) return null;
             double hy = GameMath.Clamp(animal.WatchedAttributes.GetDouble(AttrHitchY, 0.65), 0.25, 3.0);
             var pA = animal.Pos.XYZ.AddCopy(0, hy, 0);
             var pB = body.LocalToWorld(localAt);
@@ -1027,10 +1027,11 @@ namespace SledWerks
             var stakeWorld = new Vec3d(groundPos.X + hit.X, groundPos.InternalY + hit.Y, groundPos.Z + hit.Z);
 
             ISubGridBody body = explicitBody;
+            if (body != null && !body.Tags.ContainsKey(SledTag)) { Tell(by, "snowhook-no-sled"); return null; }
             if (body == null && by != null)
             {
                 var driving = teams.Values.FirstOrDefault(t => t.DriverUid == by.PlayerUID);
-                if (driving != null && atlas.GetBody(driving.BodyId) is { } db && db.Position.DistanceTo(stakeWorld) <= 8.5)
+                if (driving != null && atlas.GetBody(driving.BodyId) is { } db && db.Tags.ContainsKey(SledTag) && db.Position.DistanceTo(stakeWorld) <= 8.5)
                     body = db;
             }
             if (body == null)
@@ -1038,12 +1039,18 @@ namespace SledWerks
                 double bestD = 8.5;
                 foreach (var b in atlas.GetAllBodies())
                 {
-                    if (!b.Tags.ContainsKey(SledTag) && !teams.ContainsKey(b.Id)) continue;
+                    if (!b.Tags.ContainsKey(SledTag)) continue;
                     double d = b.Position.DistanceTo(stakeWorld);
                     if (d < bestD) { bestD = d; body = b; }
                 }
             }
             if (body == null) { Tell(by, "snowhook-no-sled"); return null; }
+            if (!BodyManagedByUs(body, 0, WhoPullsFn())) return null;
+            if (by != null)
+            {
+                var (_, sternCell) = BackEdge(body);
+                if (!SledModSystem.MayUse(sapi.World, by, body, sternCell ?? new BlockPos(0, 0, 0, 0)) || !MayHandleTeam(by, body.Id)) return null;
+            }
             if (body.Tags.TryGetValue(SnowHookTag, out var oldIdStr) && Guid.TryParse(oldIdStr, out var oldId) && atlas.GetRope(oldId) != null)
             {
                 Tell(by, "snowhook-already");
@@ -1122,7 +1129,7 @@ namespace SledWerks
                 {
                     BlockPos stakeCell = wCell ?? (wAt != null ? new BlockPos((int)Math.Floor(wAt.X), (int)Math.Floor(wAt.Y), (int)Math.Floor(wAt.Z), 0) : null);
                     if (stakeCell != null && !sapi.World.Claims.TryAccess(by, stakeCell, EnumBlockAccessFlags.Use)) continue;
-                    return PullSnowHookInternal(by, r, body, true);
+                    if (PullSnowHookInternal(by, r, body, true)) return true;
                 }
             }
             return false;
@@ -1148,6 +1155,11 @@ namespace SledWerks
 
         bool PullSnowHookInternal(IServerPlayer by, IRope r, ISubGridBody body, bool giveItem)
         {
+            if (by != null && body != null)
+            {
+                var (_, sternCell) = BackEdge(body);
+                if (!SledModSystem.MayUse(sapi.World, by, body, sternCell ?? new BlockPos(0, 0, 0, 0)) || !MayHandleTeam(by, body.Id)) return false;
+            }
             var dropAt = body?.Position ?? (r.A.Tie == RopeTie.World ? r.A.At : r.B.At);
             atlas.RemoveRope(r.Id);
             if (body != null)
@@ -1680,7 +1692,7 @@ namespace SledWerks
                 // A stranger's animal in the team would keep its people from the bar/reins, and nobody at all could drive it. So the rope comes off the vehicle again.
                 if (whose != null) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "team-not-yours", whose); continue; }
                 // Nor is it driven away by somebody who holds the bar/reins already and could not take them of this animal.
-                if (teams.TryGetValue(bid, out var held) && held.DriverUid != null && held.Driver is { } driver && !Whose.MayHandle(sapi, driver, ent, out whose)) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "harness-not-yours", whose); continue; }
+                if (teams.TryGetValue(bid, out var held) && held.DriverUid != null && (sapi.World.PlayerByUid(held.DriverUid) as IServerPlayer ?? held.Driver) is { } driver && !Whose.MayHandle(sapi, driver, ent, out whose)) { atlas.TieRope(r.Id, aEnt, RopeEnd.Loose()); Tell(near, "harness-not-yours", whose); continue; }
                 // One animal has one place. A second rope on it is only a rope, until the first one is gone.
                 if (elsewhere) { if (toldFull.Add(r.Id)) Tell(near, "gangline-already-hitched"); continue; }
                 int slot = Array.IndexOf(used, false);
@@ -1795,6 +1807,8 @@ namespace SledWerks
                 t.SnowHooked = hookedBodies.Contains(body.Id);
                 if (!t.SnowHooked && body.Tags.ContainsKey(SnowHookTag)) body.SetTag(SnowHookTag, null);
                 if (t.IsSled) Drove(t, body);          // somebody has the bar and hitches only then
+                else if (t.DriverUid != null && t.Traces.Count > 0 && body.Tags.GetValueOrDefault(DraftLastDriverTag) != t.DriverUid)
+                    body.SetTag(DraftLastDriverTag, t.DriverUid);
                 int maxRow = -1, leadGen = 0;
                 for (int i = 0; i < t.Traces.Count; i++) if (t.Traces[i].GangRow > maxRow) maxRow = t.Traces[i].GangRow;
                 for (int i = 0; i < t.Traces.Count; i++)
@@ -2137,13 +2151,14 @@ namespace SledWerks
                 bowKnot ??= body.LocalToWorld((link.EntityIsA ? r.B : r.A).At);
                 if (link.Spec.TurnRadius > minTurnRadius) minTurnRadius = link.Spec.TurnRadius;
                 if (link.Spec.MinGapWidth > needWidth) needWidth = link.Spec.MinGapWidth;
-                if (link.GangRow > maxRow)
+                int effRow = team.IsSled ? link.GangRow : 0;
+                if (effRow > maxRow)
                 {
-                    maxRow = link.GangRow;
+                    maxRow = effRow;
                     leadX = ent.Pos.X; leadY = ent.Pos.Y; leadZ = ent.Pos.Z;
                     frontCount = 1;
                 }
-                else if (link.GangRow == maxRow)
+                else if (effRow == maxRow)
                 {
                     leadX += ent.Pos.X; leadY += ent.Pos.Y; leadZ += ent.Pos.Z;
                     frontCount++;
@@ -2240,6 +2255,7 @@ namespace SledWerks
             bool hasPole = HasDownhillPole(team.IsSled, team.HasDraft, team.DriverUid != null, team.Braked);
             if (team.IsSled) DragFoot(team, body, team.LiningOut ? Math.Min(effPace, 1) : effPace, vBodyAlong, dirX, dirZ, dt);          // while one of them has to get past, whoever drives holds her back
             bool anyRecover = false, lining = false;
+            int liveIdx = 0;
 
             for (int idx = 0; idx < team.Traces.Count; idx++)
             {
@@ -2247,6 +2263,7 @@ namespace SledWerks
                 var r = atlas.GetRope(link.RopeId);
                 var ent = sapi.World.GetEntityById(link.EntityId);
                 if (r == null || ent == null || !ent.Alive) continue;
+                int curIdx = liveIdx++;
                 var spec = link.Spec;
                 var bodyEnd = link.EntityIsA ? r.B : r.A;
                 var pBody = body.LocalToWorld(bodyEnd.At);
@@ -2316,22 +2333,24 @@ namespace SledWerks
                 float faceYaw = (float)Math.Atan2(dirX, dirZ);
                 ent.Pos.Yaw = faceYaw;
 
+                bool staggered = team.IsSled && link.GangRow >= 0;
                 double pairOffset = Math.Max(0.72, spec.MinGapWidth * 0.55);
-                double laneOffset = link.GangRow >= 0 ? link.GangSide * pairOffset : (liveCount >= 2 ? (idx - (liveCount - 1) * 0.5) * 1.35 : 0.0);
+                double abreastStep = Math.Max(1.35, spec.MinGapWidth * 0.85);
+                double laneOffset = staggered ? link.GangSide * pairOffset : (liveCount >= 2 ? (curIdx - (liveCount - 1) * 0.5) * abreastStep : 0.0);
                 bool overtakes = false;
                 // Behind one that belongs behind it, it swings out and overtakes. Else it would trot after that one for good, and its rope would never be tight.
-                if (link.GangRow > 0 && dxH * dirX + dzH * dirZ < Math.Min(RowLength(link.GangRow), r.Full) - 1.2)
+                if (staggered && link.GangRow > 0 && dxH * dirX + dzH * dirZ < Math.Min(RowLength(link.GangRow), r.Full) - 1.2)
                     foreach (var o in team.Traces)
                     {
                         if (o.GangSide != link.GangSide || o.GangRow >= link.GangRow || sapi.World.GetEntityById(o.EntityId) is not { } mate) continue;
                         double before = (mate.Pos.X - animX) * dirX + (mate.Pos.Z - animZ) * dirZ;
                         if (before > -1.0 && before < 2.4) { laneOffset = link.GangSide * 1.9; overtakes = true; break; }
                     }
-                double refX = link.GangRow >= 0 ? pBody.X : body.Position.X;
-                double refZ = link.GangRow >= 0 ? pBody.Z : body.Position.Z;
+                double refX = staggered ? pBody.X : body.Position.X;
+                double refZ = staggered ? pBody.Z : body.Position.Z;
                 double curLat = (animX - refX) * perpX + (animZ - refZ) * perpZ;
-                double swing = team.SteerDir != 0 && vBodyAlong > 1.0 ? 1.8 + Math.Min(1.8, Math.Max(0, link.GangRow) * 0.6) : 1.8;          // in a turn those in front have the longer way round
-                double latV = GameMath.Clamp((laneOffset - curLat) * (link.GangRow >= 0 ? 2.2 : 1.4), -swing, swing);
+                double swing = staggered && team.SteerDir != 0 && vBodyAlong > 1.0 ? 1.8 + Math.Min(1.8, Math.Max(0, link.GangRow) * 0.6) : 1.8;          // in a turn those in front have the longer way round
+                double latV = GameMath.Clamp((laneOffset - curLat) * (staggered ? 2.2 : 1.4), -swing, swing);
 
                 gapProbe.Set((int)Math.Floor(animX), Math.Max(1, (int)Math.Floor(animY - 0.1)), (int)Math.Floor(animZ));
                 double surfWalk = GameMath.Clamp(ba.GetBlock(gapProbe)?.WalkSpeedMultiplier ?? 1.0, 0.5, 2.0);
@@ -2409,7 +2428,7 @@ namespace SledWerks
                 if (slides || outrun)
                 {
                     // Ropes that hang low hardly pull, and there is room for one tick that is longer than the last.
-                    double ahead = dxH * dirX + dzH * dirZ + since, keep = Math.Max(1.0, (link.GangRow >= 0 ? Math.Min(RowLength(link.GangRow), r.Full) : r.Length) - 0.6);
+                    double ahead = dxH * dirX + dzH * dirZ + since, keep = Math.Max(1.0, (staggered ? Math.Min(RowLength(link.GangRow), r.Full) : r.Length) - 0.6);
                     RunFree(Math.Max(0.0, vBodyAlong + GameMath.Clamp((keep - ahead) * 3.0, -3.0, 3.0)), latV, 0.0);
                     Breathe();
                     continue;
