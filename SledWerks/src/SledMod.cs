@@ -85,6 +85,13 @@ namespace SledWerks
         public static bool MayUse(IWorldAccessor world, IPlayer by, ISubGridBody sled, BlockPos cell)
         {
             if (Theirs(by, sled)) return true;
+            if (by != null && sled.Tags.TryGetValue(SledTeamSystem.ClaimGroupsTag, out var raw) && !string.IsNullOrEmpty(raw))
+            {
+                var sapi = world.Api as ICoreServerAPI;
+                foreach (var part in raw.Split(','))
+                    if (int.TryParse(part.Trim(), out int gid) && gid != 0 && by.GetGroup(gid) is { Level: not EnumPlayerGroupMemberShip.None } && (sapi == null || !Whose.IsOpen(sapi, gid)))
+                        return true;
+            }
             var at = sled.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5));
             return world.Claims.TryAccess(by, new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y), (int)Math.Floor(at.Z), 0), EnumBlockAccessFlags.Use);
         }

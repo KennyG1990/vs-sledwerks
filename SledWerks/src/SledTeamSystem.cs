@@ -1041,14 +1041,21 @@ namespace SledWerks
             void AddOwner(string uid) { if (!string.IsNullOrEmpty(uid) && !owners.Contains(uid)) owners.Add(uid); }
             AddOwner(body.Tags.GetValueOrDefault(ReadiedByTag));
             AddOwner(body.Tags.GetValueOrDefault(DrivenByTag));
-            if (owners.Count == 0) return;
+            if (owners.Count == 0)
+            {
+                if (body.Tags.ContainsKey(ClaimOwnersTag)) body.SetTag(ClaimOwnersTag, null);
+                if (body.Tags.ContainsKey(ClaimGroupsTag)) body.SetTag(ClaimGroupsTag, null);
+                return;
+            }
 
             string ownersVal = string.Join(",", owners);
             if (body.Tags.GetValueOrDefault(ClaimOwnersTag) != ownersVal) body.SetTag(ClaimOwnersTag, ownersVal);
 
+            // Preserve written non-open group ids only when the server knows nothing about an owner (neither online nor in PlayerData).
+            string prior = by == null ? body.Tags.GetValueOrDefault(ClaimGroupsTag) : null;
             var groups = new HashSet<int>();
             foreach (string uid in owners)
-                foreach (int gid in by != null && by.PlayerUID == uid ? Whose.PrivateGroups(sapi, by) : Whose.PrivateGroupsOf(sapi, uid))
+                foreach (int gid in by != null && by.PlayerUID == uid ? Whose.PrivateGroups(sapi, by) : Whose.PrivateGroupsOf(sapi, uid, prior))
                     groups.Add(gid);
 
             if (groups.Count > 0 && teams.TryGetValue(body.Id, out var team) && team.Traces.Count > 0)
@@ -1058,11 +1065,7 @@ namespace SledWerks
                     if (sapi.World.GetEntityById(link.EntityId) is not { Alive: true } animal) continue;
                     string harnessOwner = animal.WatchedAttributes.GetString(AttrOwner);
                     if (string.IsNullOrEmpty(harnessOwner)) continue;
-                    var allowed = new HashSet<int>(Whose.PrivateGroupsOf(sapi, harnessOwner));
-                    if (animal.WatchedAttributes.GetString(Whose.AttrGroups) is { Length: > 0 } written)
-                        foreach (var part in written.Split(','))
-                            if (int.TryParse(part, out int gid) && gid != 0 && !Whose.IsOpen(sapi, gid)) allowed.Add(gid);
-                    groups.IntersectWith(allowed);
+                    groups.IntersectWith(Whose.PrivateGroupsOf(sapi, harnessOwner, animal.WatchedAttributes.GetString(Whose.AttrGroups)));
                 }
             }
 
@@ -1581,9 +1584,9 @@ namespace SledWerks
             seenSleds.RemoveWhere(id => atlas.GetBody(id) == null);
             foreach (var body in bodies)
             {
-                if (!body.Tags.ContainsKey(SledTag) || !seenSleds.Add(body.Id)) continue;
+                if (!body.Tags.ContainsKey(SledTag)) continue;
                 SyncClaimTags(body);
-                if (body.Tags.TryGetValue(SledBrakeTag, out var claw) && claw == "1") continue;
+                if (!seenSleds.Add(body.Id) || body.Tags.TryGetValue(SledBrakeTag, out var claw) && claw == "1") continue;
                 if (body.Tags.TryGetValue(TeamOwnerTag, out var owner) && owner != "sledwerks") continue;          // another mod drives it
                 if (!teams.TryGetValue(body.Id, out var t)) { body.SetTag(SledBrakeTag, "1"); body.SetSignal("brake", 1.0); }
                 else if (t.DriverUid == null) SetBrake(t, body, true);

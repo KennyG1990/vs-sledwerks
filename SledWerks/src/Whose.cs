@@ -18,7 +18,7 @@ namespace SledWerks
         public const string AttrGroups = "atlasHarnessGroups";
         public const double AwayDays = 30;
 
-        static IEnumerable<int> Groups(IServerPlayer p) => p?.Groups?.Select(g => g.GroupUid).Where(id => id != 0).Distinct() ?? Enumerable.Empty<int>();
+        static IEnumerable<int> Groups(IServerPlayer p) => p?.Groups?.Where(g => g != null && g.GroupUid != 0 && g.Level != EnumPlayerGroupMemberShip.None).Select(g => g.GroupUid).Distinct() ?? Enumerable.Empty<int>();
 
         /// <summary>Whose animal it is, as the game keeps it for elks. Nobody can own a wolf, but an animal of another mod may have an owner.</summary>
         static string Master(Entity animal) => animal.WatchedAttributes.GetTreeAttribute("ownedby")?.GetString("uid");
@@ -29,7 +29,13 @@ namespace SledWerks
         }
         static IEnumerable<int> GroupsOf(ICoreServerAPI sapi, string uid, string written)
         {
-            var theirs = sapi.World.PlayerByUid(uid) is IServerPlayer { Groups: not null } there ? Groups(there) : sapi.PlayerData?.GetPlayerDataByUid(uid)?.PlayerGroupMemberships?.Keys;
+            var theirs = sapi.World.PlayerByUid(uid) is IServerPlayer there
+                ? Groups(there)
+                : sapi.PlayerData?.GetPlayerDataByUid(uid) is { } data
+                    ? (data.PlayerGroupMemberships?.Values
+                        .Where(m => m != null && m.GroupUid != 0 && m.Level != EnumPlayerGroupMemberShip.None)
+                        .Select(m => m.GroupUid) ?? Enumerable.Empty<int>())
+                    : null;
             theirs ??= written?.Split(',').Select(g => int.TryParse(g, out int id) ? id : 0);
             return theirs?.Where(id => id != 0 && !Open(sapi, id)) ?? Enumerable.Empty<int>();
         }
@@ -38,8 +44,8 @@ namespace SledWerks
         static bool Open(ICoreServerAPI sapi, int group) => IsOpen(sapi, group);
         /// <summary>The non-open groups of this player right now, by id.</summary>
         public static IEnumerable<int> PrivateGroups(ICoreServerAPI sapi, IServerPlayer by) => Groups(by).Where(id => !Open(sapi, id));
-        /// <summary>The non-open groups of a player id, whether online or offline.</summary>
-        public static IEnumerable<int> PrivateGroupsOf(ICoreServerAPI sapi, string uid) => GroupsOf(sapi, uid, null);
+        /// <summary>The non-open groups of a player id, using live server groups when known and falling back to written ids only when unknown.</summary>
+        public static IEnumerable<int> PrivateGroupsOf(ICoreServerAPI sapi, string uid, string written = null) => GroupsOf(sapi, uid, written);
         /// <summary>The game writes down when somebody joins, by the real calendar. Of somebody it knows nothing about, nobody can say that they are gone.</summary>
         static bool LongAway(ICoreServerAPI sapi, string uid) => !sapi.World.AllOnlinePlayers.Any(p => p.PlayerUID == uid) && DateTime.TryParse(sapi.PlayerData?.GetPlayerDataByUid(uid)?.LastJoinDate, out var last) && (DateTime.UtcNow - last).TotalDays > AwayDays;
 
