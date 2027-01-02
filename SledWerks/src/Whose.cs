@@ -34,7 +34,12 @@ namespace SledWerks
             return theirs?.Where(id => id != 0 && !Open(sapi, id)) ?? Enumerable.Empty<int>();
         }
         /// <summary>A group that anybody can join by themselves makes no friends, or a stranger would join it and drive off. The game's words for it are everyone and inviteonly.</summary>
-        static bool Open(ICoreServerAPI sapi, int group) => sapi.Groups?.PlayerGroupsById is { } all && all.TryGetValue(group, out var it) && string.Equals(it?.JoinPolicy, "everyone", StringComparison.OrdinalIgnoreCase);
+        public static bool IsOpen(ICoreServerAPI sapi, int group) => sapi.Groups?.PlayerGroupsById is { } all && all.TryGetValue(group, out var it) && string.Equals(it?.JoinPolicy, "everyone", StringComparison.OrdinalIgnoreCase);
+        static bool Open(ICoreServerAPI sapi, int group) => IsOpen(sapi, group);
+        /// <summary>The non-open groups of this player right now, by id.</summary>
+        public static IEnumerable<int> PrivateGroups(ICoreServerAPI sapi, IServerPlayer by) => Groups(by).Where(id => !Open(sapi, id));
+        /// <summary>The non-open groups of a player id, whether online or offline.</summary>
+        public static IEnumerable<int> PrivateGroupsOf(ICoreServerAPI sapi, string uid) => GroupsOf(sapi, uid, null);
         /// <summary>The game writes down when somebody joins, by the real calendar. Of somebody it knows nothing about, nobody can say that they are gone.</summary>
         static bool LongAway(ICoreServerAPI sapi, string uid) => !sapi.World.AllOnlinePlayers.Any(p => p.PlayerUID == uid) && DateTime.TryParse(sapi.PlayerData?.GetPlayerDataByUid(uid)?.LastJoinDate, out var last) && (DateTime.UtcNow - last).TotalDays > AwayDays;
 

@@ -62,7 +62,8 @@ namespace SledRobot
             EntityPlayer IPlayer.Entity => who.Body;
             IPlayerInventoryManager IPlayer.InventoryManager => bag;
             IWorldPlayerData IPlayer.WorldData => world;
-            PlayerGroupMembership[] IPlayer.Groups => who.Group == 0 ? Array.Empty<PlayerGroupMembership>() : new[] { new PlayerGroupMembership { GroupUid = who.Group } };
+            PlayerGroupMembership[] IPlayer.Groups => who.Group == 0 ? Array.Empty<PlayerGroupMembership>() : new[] { new PlayerGroupMembership { GroupUid = who.Group, Level = EnumPlayerGroupMemberShip.Member } };
+            PlayerGroupMembership IPlayer.GetGroup(int groupUid) => who.Group == groupUid && groupUid != 0 ? new PlayerGroupMembership { GroupUid = groupUid, Level = EnumPlayerGroupMemberShip.Member } : null;
             void IServerPlayer.SendIngameError(string code, string message, params object[] with) => who.Told.Add(code);
         }
 
@@ -1148,7 +1149,7 @@ namespace SledRobot
                 other.Group = 0; Again(own); bool unknown = Off(other);
                 var record = (IServerPlayerData)sapi.PlayerData.GetType().GetMethod("GetOrCreateServerPlayerData").Invoke(sapi.PlayerData, new object[] { own.Player.PlayerUID, "whose-owner" });
                 void Seen(double daysAgo) { var at = DateTime.UtcNow.AddDays(-daysAgo); record.LastJoinDate = at.ToShortDateString() + " " + at.ToShortTimeString(); }          // the way the game writes it
-                void Joined(bool yes) { if (yes) record.PlayerGroupMemberships[7] = new PlayerGroupMembership { GroupUid = 7 }; else record.PlayerGroupMemberships.Remove(7); }
+                void Joined(bool yes) { if (yes) record.PlayerGroupMemberships[7] = new PlayerGroupMembership { GroupUid = 7, Level = EnumPlayerGroupMemberShip.Member }; else record.PlayerGroupMemberships.Remove(7); }
                 Seen(1); Again(own); Joined(true); other.Group = 9; bool lateWrong = Off(other); other.Group = 7; bool late = Off(other); Again(own, 7); Joined(false); bool gone = Off(other);
                 Again(own); w.RemoveAttribute("atlasHarnessGroups"); Joined(true); other.Group = 9; bool oldWrong = Off(other); other.Group = 7; bool oldFriend = Off(other); Joined(false); other.Group = 0;
                 Check("somebody of the same group takes a harness off, also one from before groups were written down", !wrong && friend && !oldWrong && oldFriend, $"another group {wrong}, the same {friend}; without the note: another group {oldWrong}, the same {oldFriend}");
@@ -1250,6 +1251,67 @@ namespace SledRobot
                 double broke = -1; for (double s = 0; s < 6; s += .1) { On(); yield return .1; if (broke < 0 && t.Team.Traces.Count == 1) broke = s; } int heard = Heard(), left = t.Team.Traces.Count; double speed = Along(t.Sled); bool other = left == 1 && t.Team.Traces[0].EntityId == t.Wolves[1].EntityId;
                 if (other) { var link = t.Team.Traces[0]; atlas.TieRope(link.RopeId, !link.EntityIsA, RopeEnd.Loose()); } for (double s = 0; s < 1; s += .1) { On(); yield return .1; } int after = Heard(), none = t.Team.Traces.Count;
                 Check("the driver is told when the rope of a wolf breaks, and not when one is untied", drives && before == 2 && broke >= 0 && heard == 1 && other && speed > .5 && none == 0 && after == 1, $"drives {drives}, {before} in the team, one rope broke after {broke:0.0} s, told {heard} times, {left} left and it is the other one {other}, which pulls on at {speed:0.0} blocks/s. Untied: {none} left, told {after} times in all");
+            }
+
+            // #22: on claimed land a stranger cannot break a readied sled's bags or beds, while the owner and their private group can; an open group grants no access, and atlasWhole=0 keeps impact breakage intact
+            {
+                ClearWorld(); yield return .3;
+                int sx = x0 + 10, sz = (int)Lane(2);
+                var own = Person("claim-owner", 995405); own.Group = 7;
+                var friend = Person("claim-friend", 995406); friend.Group = 7;
+                var stranger = Person("claim-stranger", 995407); stranger.Group = 9;
+                var openGroup = new PlayerGroup { Uid = 99, Name = "public-open", JoinPolicy = "everyone" };
+                sapi.Groups.PlayerGroupsById[99] = openGroup;
+                var claim = new LandClaim { OwnedByPlayerUid = own.Player.PlayerUID, LastKnownOwnerName = "claim-owner", ProtectionLevel = 1 };
+                claim.AddArea(new Cuboidi(sx - 4, 0, sz - 6, sx + 12, 255, sz + 14));
+                sapi.World.Claims.Add(claim);
+                ISubGridBody claimed = null, openSled = null;
+                try
+                {
+                    ba.SetBlock(Id("sledwerks:sledhandlebar-low-east"), new BlockPos(sx, ty + 1, sz, 0));
+                    ba.SetBlock(Id("sledwerks:sledbed-iron-bed-east"), new BlockPos(sx + 1, ty + 1, sz, 0));
+                    ba.SetBlock(Id("sledwerks:sledbed-iron-bow-east"), new BlockPos(sx + 2, ty + 1, sz, 0));
+                    ba.SetBlock(Id("sledwerks:sledbag-back-on-east"), new BlockPos(sx + 1, ty + 2, sz, 0));
+                    bool ok1 = sleds.LaunchSled(own.Player, new BlockPos(sx, ty + 1, sz, 0), out claimed); yield return .3;
+                    var bagCell = claimed?.GetBlockPositions().FirstOrDefault(c => claimed.GetBlockCode(c.X, c.Y, c.Z)?.StartsWith("sledwerks:sledbag-", StringComparison.Ordinal) == true);
+                    var bedCell = claimed?.GetBlockPositions().FirstOrDefault(c => claimed.GetBlockCode(c.X, c.Y, c.Z)?.StartsWith("sledwerks:sledbed-", StringComparison.Ordinal) == true);
+                    var liveBag = bagCell != null ? atlas.LivePos(claimed.Id, bagCell.X, bagCell.Y, bagCell.Z) : null;
+                    var liveBed = bedCell != null ? atlas.LivePos(claimed.Id, bedCell.X, bedCell.Y, bedCell.Z) : null;
+                    bool tagsOk = ok1 && claimed != null && claimed.Tags.GetValueOrDefault(SledTeamSystem.ClaimOwnersTag) == own.Player.PlayerUID && claimed.Tags.GetValueOrDefault(SledTeamSystem.ClaimGroupsTag) == "7" && claimed.Tags.GetValueOrDefault(SledTeamSystem.ClaimWholeTag) == "0";
+                    bool CanBreak(Somebody p, BlockPos at) => at != null && sapi.World.Claims.TestAccess(p.Player, at, EnumBlockAccessFlags.BuildOrBreak) == EnumWorldAccessResponse.Granted;
+                    bool strangerBag = CanBreak(stranger, liveBag), strangerBed = CanBreak(stranger, liveBed);
+                    bool ownerBag = CanBreak(own, liveBag), ownerBed = CanBreak(own, liveBed);
+                    bool friendBag = CanBreak(friend, liveBag), friendBed = CanBreak(friend, liveBed);
+
+                    // Open group (JoinPolicy=everyone) must not be written to atlasClaimGroups and must not grant break rights.
+                    own.Group = 99; stranger.Group = 99;
+                    ba.SetBlock(Id("sledwerks:sledhandlebar-low-east"), new BlockPos(sx, ty + 1, sz + 6, 0));
+                    ba.SetBlock(Id("sledwerks:sledbed-iron-bed-east"), new BlockPos(sx + 1, ty + 1, sz + 6, 0));
+                    ba.SetBlock(Id("sledwerks:sledbed-iron-bow-east"), new BlockPos(sx + 2, ty + 1, sz + 6, 0));
+                    bool ok2 = sleds.LaunchSled(own.Player, new BlockPos(sx, ty + 1, sz + 6, 0), out openSled); yield return .3;
+                    var openBedCell = openSled?.GetBlockPositions().FirstOrDefault(c => openSled.GetBlockCode(c.X, c.Y, c.Z)?.StartsWith("sledwerks:sledbed-", StringComparison.Ordinal) == true);
+                    var openLiveBed = openBedCell != null ? atlas.LivePos(openSled.Id, openBedCell.X, openBedCell.Y, openBedCell.Z) : null;
+                    bool openExcluded = ok2 && openSled != null && !openSled.Tags.ContainsKey(SledTeamSystem.ClaimGroupsTag) && !CanBreak(stranger, openLiveBed);
+
+                    // atlasWhole=0 ensures Atlas Core Rights.Whole(body) stays false so rock impacts still fracture blocks.
+                    var rightsType = typeof(IAtlasPhysicsApi).Assembly.GetType("AtlasCore.Runtime.Rights");
+                    var wholeMethod = rightsType?.GetMethod("Whole", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                    bool wholeNow = wholeMethod != null && (bool)wholeMethod.Invoke(null, new object[] { claimed });
+                    claimed?.SetTag(SledTeamSystem.ClaimWholeTag, null);
+                    bool wholeWithoutTag = wholeMethod != null && (bool)wholeMethod.Invoke(null, new object[] { claimed });
+                    claimed?.SetTag(SledTeamSystem.ClaimWholeTag, "0");
+
+                    Check("on claimed land a stranger cannot break a readied sled's bag or bed, owner and private group can, open group cannot, and impact breakage stays on",
+                        tagsOk && !strangerBag && !strangerBed && ownerBag && ownerBed && friendBag && friendBed && openExcluded && !wholeNow && wholeWithoutTag,
+                        $"tags={tagsOk}, stranger bag/bed={strangerBag}/{strangerBed}, owner={ownerBag}/{ownerBed}, group={friendBag}/{friendBed}, openExcluded={openExcluded}, whole={wholeNow} (without atlasWhole={wholeWithoutTag})");
+                }
+                finally
+                {
+                    sapi.World.Claims.Remove(claim);
+                    sapi.Groups.PlayerGroupsById.Remove(99);
+                    if (claimed != null) atlas.RemoveBody(claimed.Id);
+                    if (openSled != null) atlas.RemoveBody(openSled.Id);
+                }
             }
             ClearWorld(); yield return .2;
         }

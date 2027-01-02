@@ -197,6 +197,8 @@ namespace SledWerks
         public const string SnowHookTag = "sledwerks.snowhook";
         /// <summary>Who readied a sled and who drove it last. On claimed land those two may use it like the people who live there.</summary>
         public const string ReadiedByTag = "sledwerks.readiedby", DrivenByTag = "sledwerks.drivenby";
+        /// <summary>Atlas Core land-claim tags: who may break or open blocks aboard on claimed land, while still letting a hard crash break the sled.</summary>
+        public const string ClaimOwnersTag = "atlasClaimOwners", ClaimGroupsTag = "atlasClaimGroups", ClaimWholeTag = "atlasWhole";
         public const string GanglineKind = "sledwerks:gangline";
         public const string SnowHookKind = "sledwerks:snowhook";
         public const int MaxGanglineAnimals = 8;
@@ -966,9 +968,11 @@ namespace SledWerks
             assembled.SetTag(TeamOwnerTag, "sledwerks");
             assembled.SetTag(SledBowTag, bar.Side.Code);
             if (by != null) assembled.SetTag(ReadiedByTag, by.PlayerUID);
+            SyncClaimTags(assembled, by);
             body = assembled;
             topologyDirty = true;
             RefreshTopology();
+            SyncClaimTags(body, by);
             // Nobody holds it yet, so its claw is down. Runners on snow give so little grip that a breeze would take it along.
             SetBrake(GetOrCreateTeam(body), body, true);
             Sound("effect/latch", body.Position);
@@ -1002,7 +1006,7 @@ namespace SledWerks
             if (!MayHandleTeam(by, body.Id)) return;
             foreach (var other in teams.Values) if (other.DriverUid == by.PlayerUID) ReleaseHandlebar(other, by);
             team.DriverUid = by.PlayerUID;
-            Drove(team, body);
+            Drove(team, body, by);
             team.Driver = by;
             team.DriverWasOnline = sapi.World.PlayerByUid(by.PlayerUID) != null;
             team.HandlebarCell = cell.Copy();
@@ -1015,9 +1019,55 @@ namespace SledWerks
         /// <summary>
         /// Writes on the sled who drove it last. Only with a team before it, or when nobody readied it: whoever took the bar of somebody else's empty sled for a moment would else have a say over the wolves that come before it later.
         /// </summary>
-        static void Drove(SledTeam team, ISubGridBody body)
+        void Drove(SledTeam team, ISubGridBody body, IServerPlayer by = null)
         {
-            if (team.DriverUid is { } uid && body.Tags.GetValueOrDefault(DrivenByTag) != uid && (team.Traces.Count > 0 || !body.Tags.ContainsKey(ReadiedByTag))) body.SetTag(DrivenByTag, uid);
+            if (team.DriverUid is { } uid && body.Tags.GetValueOrDefault(DrivenByTag) != uid && (team.Traces.Count > 0 || !body.Tags.ContainsKey(ReadiedByTag)))
+            {
+                body.SetTag(DrivenByTag, uid);
+                SyncClaimTags(body, by);
+            }
+        }
+
+        /// <summary>
+        /// Writes Atlas Core's claim tags for a readied sled: who readied or last drove it, and the non-open groups that may handle its team (#10).
+        /// Sets <see cref="ClaimWholeTag"/> to 0 so a sled striking a rock still breaks as before.
+        /// </summary>
+        void SyncClaimTags(ISubGridBody body, IServerPlayer by = null)
+        {
+            if (body == null || sapi == null) return;
+            if (body.Tags.GetValueOrDefault(ClaimWholeTag) != "0") body.SetTag(ClaimWholeTag, "0");
+
+            var owners = new List<string>(2);
+            void AddOwner(string uid) { if (!string.IsNullOrEmpty(uid) && !owners.Contains(uid)) owners.Add(uid); }
+            AddOwner(body.Tags.GetValueOrDefault(ReadiedByTag));
+            AddOwner(body.Tags.GetValueOrDefault(DrivenByTag));
+            if (owners.Count == 0) return;
+
+            string ownersVal = string.Join(",", owners);
+            if (body.Tags.GetValueOrDefault(ClaimOwnersTag) != ownersVal) body.SetTag(ClaimOwnersTag, ownersVal);
+
+            var groups = new HashSet<int>();
+            foreach (string uid in owners)
+                foreach (int gid in by != null && by.PlayerUID == uid ? Whose.PrivateGroups(sapi, by) : Whose.PrivateGroupsOf(sapi, uid))
+                    groups.Add(gid);
+
+            if (groups.Count > 0 && teams.TryGetValue(body.Id, out var team) && team.Traces.Count > 0)
+            {
+                foreach (var link in team.Traces)
+                {
+                    if (sapi.World.GetEntityById(link.EntityId) is not { Alive: true } animal) continue;
+                    string harnessOwner = animal.WatchedAttributes.GetString(AttrOwner);
+                    if (string.IsNullOrEmpty(harnessOwner)) continue;
+                    var allowed = new HashSet<int>(Whose.PrivateGroupsOf(sapi, harnessOwner));
+                    if (animal.WatchedAttributes.GetString(Whose.AttrGroups) is { Length: > 0 } written)
+                        foreach (var part in written.Split(','))
+                            if (int.TryParse(part, out int gid) && gid != 0 && !Whose.IsOpen(sapi, gid)) allowed.Add(gid);
+                    groups.IntersectWith(allowed);
+                }
+            }
+
+            string groupsVal = groups.Count > 0 ? string.Join(",", groups.OrderBy(id => id)) : null;
+            if (body.Tags.GetValueOrDefault(ClaimGroupsTag) != groupsVal) body.SetTag(ClaimGroupsTag, groupsVal);
         }
 
         /// <summary>Whoever takes the bar from the snow steps onto the footboard behind it, or the team would leave without them.</summary>
@@ -1531,7 +1581,9 @@ namespace SledWerks
             seenSleds.RemoveWhere(id => atlas.GetBody(id) == null);
             foreach (var body in bodies)
             {
-                if (!body.Tags.ContainsKey(SledTag) || !seenSleds.Add(body.Id) || body.Tags.TryGetValue(SledBrakeTag, out var claw) && claw == "1") continue;
+                if (!body.Tags.ContainsKey(SledTag) || !seenSleds.Add(body.Id)) continue;
+                SyncClaimTags(body);
+                if (body.Tags.TryGetValue(SledBrakeTag, out var claw) && claw == "1") continue;
                 if (body.Tags.TryGetValue(TeamOwnerTag, out var owner) && owner != "sledwerks") continue;          // another mod drives it
                 if (!teams.TryGetValue(body.Id, out var t)) { body.SetTag(SledBrakeTag, "1"); body.SetSignal("brake", 1.0); }
                 else if (t.DriverUid == null) SetBrake(t, body, true);

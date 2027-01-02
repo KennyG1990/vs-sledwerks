@@ -70,7 +70,7 @@ A stronger rope holds a harder knock. What a rope bears depends on what it is ma
 
 | File | What it is |
 |---|---|
-| [Atlas Core 0.3.0-rc.12](https://github.com/KennyG1990/vs-atlas-core/releases/tag/v0.3.0-rc.12) | The physics. **Required.** |
+| [Atlas Core 0.3.0-rc.13](https://github.com/KennyG1990/vs-atlas-core/releases/tag/v0.3.0-rc.13) | The physics. **Required.** |
 | [RopeWerks 0.1.0-rc.12](https://github.com/KennyG1990/vs-ropewerks/releases/tag/v0.1.0-rc.12) | The ropes. **Required.** |
 | [SledWerks 0.1.0-rc.5](https://github.com/KennyG1990/vs-sledwerks/releases/tag/v0.1.0-rc.5) | This mod |
 
